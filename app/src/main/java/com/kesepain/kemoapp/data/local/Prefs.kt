@@ -154,6 +154,34 @@ class Prefs(private val context: Context) {
             values[CURRENT_ACCOUNT] = id
         }
     }
+
+    /**
+     * Atomically persists the outgoing account's chat/run identity and publishes
+     * the target account. Keeping these writes in one DataStore transaction avoids
+     * an intermediate flow emission that could briefly restore the old account UI
+     * while an offline switch is in progress.
+     */
+    suspend fun switchCurrentAccount(
+        targetAccountId: String,
+        outgoingAccountId: String = "",
+        historyJson: String = "[]",
+        sessionId: String = "",
+        activeRunId: String = "",
+    ) {
+        context.kemoDataStore.edit { values ->
+            if (outgoingAccountId.isNotBlank()) {
+                val states = runCatching {
+                    json.decodeFromString<Map<String, AccountChatState>>(values[ACCOUNT_CHAT_STATES] ?: "{}")
+                }.getOrDefault(emptyMap()).toMutableMap()
+                states[outgoingAccountId] = AccountChatState(historyJson, sessionId, activeRunId)
+                values[ACCOUNT_CHAT_STATES] = json.encodeToString(states)
+                values[LEGACY_CHAT_ACCOUNT] = outgoingAccountId
+                values[CHAT_HISTORY] = historyJson
+                values[CHAT_SESSION_ID] = sessionId
+            }
+            values[CURRENT_ACCOUNT] = targetAccountId
+        }
+    }
     suspend fun setThemeMode(value: String) = set(THEME_MODE, value)
     suspend fun setTone(value: String) = set(TONE, value)
     suspend fun setToneAndDisableDynamicColor(value: String) {

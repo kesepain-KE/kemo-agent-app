@@ -45,6 +45,8 @@ import com.kesepain.kemoapp.update.AppUpdateRepository
 import com.kesepain.kemoapp.update.AppUpdateUiState
 import com.kesepain.kemoapp.update.ReleaseCheckResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
@@ -60,6 +62,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
@@ -150,6 +153,7 @@ data class AppUiState(
 )
 
 private data class PendingNextTurnGuidance(
+    val accountId: String,
     val originRunId: String,
     val entryId: String,
     val text: String,
@@ -166,6 +170,13 @@ private data class ConversationTarget(
 private data class AccountRequestContext(
     val accountId: String,
     val epoch: Long,
+)
+
+private data class ChatPersistenceSnapshot(
+    val accountId: String,
+    val historyJson: String,
+    val sessionId: String,
+    val activeRunId: String,
 )
 
 private fun conversationTarget(payload: JsonElement): ConversationTarget? {
@@ -222,14 +233,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     val pendingKeys: StateFlow<Set<String>> = _pendingKeys.asStateFlow()
     val appAbout: StateFlow<AppAboutUiState> = _appAbout.asStateFlow()
     private var eventSocket: EventSocket? = null
+    private var socketStartGeneration: Long = 0L
     private var observedAccountId: String? = null
     private var accountEpoch = 0L
     private var accountRestoreJob: Job? = null
     private var reconnectingAccountId: String = ""
     private var lastForegroundReconnectAt: Long = 0L
     private var chatJob: Job? = null
+    /** Account that owns [chatJob]; used to keep late cleanup from touching a newer account. */
+    private var chatJobAccountId: String = ""
     private var persistChatJob: Job? = null
-    private var pendingNextTurnGuidance: PendingNextTurnGuidance? = null
+    private var accountSwitchGeneration: Long = 0L
+    private var accountSwitchJob: Job? = null
+    /**
+     * Guidance that has been queued locally while a run is stopping.  Keep it
+     * account-scoped: switching away from an unreachable LAN account must not
+     * block the user from selecting another account, and a late completion from
+     * one account must never consume guidance belonging to another account.
+     */
+    private val pendingNextTurnGuidance = mutableMapOf<String, PendingNextTurnGuidance>()
     private val recentNotifications = mutableMapOf<String, Long>()
 
     init {
@@ -245,7 +267,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 if (accountChanged) {
                     observedAccountId = accountId
                     accountEpoch += 1L
-                    accountRestoreJob?.cancel()
+                    detachLocalAccountRuntime()
                 }
                 _state.update { current ->
                     if (accountChanged) {
@@ -412,7 +434,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             )
         }
         if (snapshot.chatStopping) {
-            pendingNextTurnGuidance = PendingNextTurnGuidance(runId, entryId, prompt, attachments, reasoningEffort)
+            pendingNextTurnGuidance[snapshot.preferences.currentAccountId] = PendingNextTurnGuidance(
+                accountId = snapshot.preferences.currentAccountId,
+                originRunId = runId,
+                entryId = entryId,
+                text = prompt,
+                attachments = attachments,
+                reasoningEffort = reasoningEffort,
+            )
             emitMessage(R.string.feedback_guidance_queued, UiMessageType.Info)
             scheduleChatPersist()
             return
@@ -425,7 +454,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 val status = ((value as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val queued = status == "queued_next_turn"
                 if (queued) {
-                    pendingNextTurnGuidance = PendingNextTurnGuidance(runId, entryId, prompt, attachments, reasoningEffort)
+                    pendingNextTurnGuidance[snapshot.preferences.currentAccountId] = PendingNextTurnGuidance(
+                        accountId = snapshot.preferences.currentAccountId,
+                        originRunId = runId,
+                        entryId = entryId,
+                        text = prompt,
+                        attachments = attachments,
+                        reasoningEffort = reasoningEffort,
+                    )
                 }
                 _state.update { current ->
                     current.copy(
@@ -438,7 +474,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 emitMessage(if (queued) R.string.feedback_guidance_queued else R.string.feedback_guidance_sent, UiMessageType.Success)
             }.onFailure { failure ->
                 if (failure.message.orEmpty().contains("(404)")) {
-                    pendingNextTurnGuidance = PendingNextTurnGuidance(runId, entryId, prompt, attachments, reasoningEffort)
+                    pendingNextTurnGuidance[snapshot.preferences.currentAccountId] = PendingNextTurnGuidance(
+                        accountId = snapshot.preferences.currentAccountId,
+                        originRunId = runId,
+                        entryId = entryId,
+                        text = prompt,
+                        attachments = attachments,
+                        reasoningEffort = reasoningEffort,
+                    )
                     _state.update { current ->
                         current.copy(
                             guidanceSubmitting = false,
@@ -468,15 +511,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
 
     fun stopChat() {
         val snapshot = _state.value
+        val requestContext = accountRequestContext()
         val runId = snapshot.activeRunId
         if (!snapshot.streaming || snapshot.chatStopping || runId.isBlank()) return
         _state.update { it.copy(chatStopping = true, error = "") }
         viewModelScope.launch {
-            runCatching { repo.cancelRun(runId) }
-                .onSuccess { emitMessage(R.string.feedback_stop_requested, UiMessageType.Info) }
+            runCatching { repo.cancelRun(runId, accountId = requestContext.accountId) }
+                .onSuccess {
+                    if (isCurrentAccountRequest(requestContext) && _state.value.activeRunId == runId) {
+                        emitMessage(R.string.feedback_stop_requested, UiMessageType.Info)
+                    }
+                }
                 .onFailure {
-                    _state.update { current -> current.copy(chatStopping = false, error = getApplication<Application>().getString(R.string.error_generic)) }
-                    emitMessage(R.string.feedback_stop_failed, UiMessageType.Error)
+                    if (isCurrentAccountRequest(requestContext) && _state.value.activeRunId == runId) {
+                        _state.update { current -> current.copy(chatStopping = false, error = getApplication<Application>().getString(R.string.error_generic)) }
+                        emitMessage(R.string.feedback_stop_failed, UiMessageType.Error)
+                    }
                 }
         }
     }
@@ -487,6 +537,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         pendingAttachments: List<ChatAttachmentUi>,
         reuseUserEntryId: String? = null,
     ) {
+        val requestContext = accountRequestContext()
+        if (requestContext.accountId.isBlank()) return
         val assistantId = UUID.randomUUID().toString()
         val sessionId = _state.value.chatSessionId.ifBlank { "app-${UUID.randomUUID()}" }
         val startedAt = System.currentTimeMillis()
@@ -510,16 +562,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 pendingChatAttachments = emptyList(),
             )
         }
-        scheduleChatPersist()
+        scheduleChatPersist(requestContext)
         // Persist the detached run identity before opening the network stream.
         // If Android kills the process immediately afterwards, the next launch
         // can still retrieve the bridge snapshot instead of losing the run.
-        viewModelScope.launch { persistChatNow() }
+        val initialPersistence = captureChatPersistenceSnapshot(requestContext.accountId)
+        viewModelScope.launch {
+            if (initialPersistence != null && isCurrentAccountRequest(requestContext)) {
+                persistChatSnapshot(initialPersistence)
+            }
+        }
         // This request is initiated while the App is visible. Promote the process
         // before launching the stream so Android/ColorOS cannot suspend the socket
         // merely because the user backgrounds the Activity or turns the screen off.
         ChatKeepAliveService.start(getApplication())
-        chatJob = viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val ownerJob = currentCoroutineContext()[Job]
             try {
                 var streamFailed = false
                 val result = runCatching {
@@ -531,7 +589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                                 val batch = mutableListOf(first)
                                 delay(STREAM_RENDER_INTERVAL_MS)
                                 while (true) batch += events.tryReceive().getOrNull() ?: break
-                                applyStreamEvents(assistantId, batch)
+                                applyStreamEvents(assistantId, batch, requestContext)
                             }
                         }
                         try {
@@ -542,9 +600,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                                 conversationClientId(),
                                 pendingAttachments.map { it.path },
                                 reasoningEffort,
+                                accountId = requestContext.accountId,
                             ) { event ->
-                                if (event is StreamEvent.Error) streamFailed = true
-                                events.trySend(event)
+                                if (isCurrentAccountRequest(requestContext) && _state.value.activeRunId == assistantId) {
+                                    if (event is StreamEvent.Error) streamFailed = true
+                                    events.trySend(event)
+                                }
                             }
                         } finally {
                             events.close()
@@ -552,6 +613,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                         }
                     }
                 }
+                // runCatching also catches CancellationException. Never allow a
+                // cancelled old-account stream to execute normal completion logic.
+                currentCoroutineContext().ensureActive()
+                if (!isCurrentAccountRequest(requestContext) || _state.value.activeRunId != assistantId) return@launch
                 val wasStopping = _state.value.chatStopping && _state.value.activeRunId == assistantId
                 val failed = (result.isFailure || streamFailed) && !wasStopping
                 val failureText = getApplication<Application>().getString(R.string.chat_transport_failed)
@@ -559,6 +624,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 val stoppedText = getApplication<Application>().getString(R.string.chat_stopped)
                 val finishedAt = System.currentTimeMillis()
                 _state.update { current ->
+                    if (current.preferences.currentAccountId != requestContext.accountId ||
+                        accountEpoch != requestContext.epoch ||
+                        current.activeRunId != assistantId
+                    ) return@update current
                     current.copy(
                         streaming = false,
                         activeRunId = if (current.activeRunId == assistantId) "" else current.activeRunId,
@@ -593,6 +662,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                         }
                     )
                 }
+                if (!isCurrentAccountRequest(requestContext)) return@launch
                 if (failed) {
                     _messages.emit(UiMessage(failureText, UiMessageType.Error))
                 } else if (!wasStopping) {
@@ -608,10 +678,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                         openTasks = false,
                     )
                 }
-                loadStatusInternal()
-                persistChatNow()
-                val queued = pendingNextTurnGuidance?.takeIf { it.originRunId == assistantId }
-                if (queued != null) pendingNextTurnGuidance = null
+                loadStatusForAccount(requestContext.accountId, sessionId, requestContext.epoch)
+                if (!isCurrentAccountRequest(requestContext)) return@launch
+                persistChatNow(requestContext.accountId)
+                val queued = pendingNextTurnGuidance[requestContext.accountId]
+                    ?.takeIf { it.originRunId == assistantId }
+                if (queued != null) pendingNextTurnGuidance.remove(requestContext.accountId)
                 if (queued != null) {
                     startChat(
                         prompt = queued.text,
@@ -619,15 +691,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                         pendingAttachments = queued.attachments,
                         reuseUserEntryId = queued.entryId,
                     )
-                } else {
-                    chatJob = null
                 }
             } finally {
                 // A queued guidance turn sets streaming=true before this finally
                 // block, so it keeps the same foreground interval without a gap.
-                if (!_state.value.streaming) ChatKeepAliveService.stop(getApplication())
+                if (chatJob === ownerJob) {
+                    chatJob = null
+                    chatJobAccountId = ""
+                    if (!_state.value.streaming) ChatKeepAliveService.stop(getApplication())
+                }
             }
         }
+        chatJob = job
+        chatJobAccountId = requestContext.accountId
+        job.start()
     }
 
     fun retryLastResponse(reasoningEffort: String) {
@@ -707,14 +784,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         current.copy(pendingChatAttachments = current.pendingChatAttachments.filterNot { it.path == path })
     }
 
-    private fun applyStreamEvents(entryId: String, events: List<StreamEvent>) {
+    private fun applyStreamEvents(
+        entryId: String,
+        events: List<StreamEvent>,
+        requestContext: AccountRequestContext? = null,
+    ) {
         if (events.isEmpty()) return
+        if (requestContext != null &&
+            (!isCurrentAccountRequest(requestContext) || _state.value.activeRunId != entryId)
+        ) return
         _state.update { current ->
+            if (requestContext != null &&
+                (current.preferences.currentAccountId != requestContext.accountId ||
+                    accountEpoch != requestContext.epoch ||
+                    current.activeRunId != entryId)
+            ) return@update current
             current.copy(chatEntries = current.chatEntries.map { entry ->
                 if (entry.id != entryId) entry else events.fold(entry, ::reduceStreamEvent)
             })
         }
-        scheduleChatPersist()
+        if (requestContext == null || isCurrentAccountRequest(requestContext)) {
+            scheduleChatPersist(requestContext)
+        }
     }
 
     private fun reduceStreamEvent(entry: ChatEntry, event: StreamEvent): ChatEntry = when (event) {
@@ -746,6 +837,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun loadChatMedia(assetId: String, path: String) {
+        val requestContext = accountRequestContext()
         val media = _state.value.chatEntries.asSequence()
             .flatMap { it.media.asSequence() }
             .firstOrNull { it.assetId == assetId && it.path == path }
@@ -759,31 +851,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             })
         }
         viewModelScope.launch {
-            runCatching { repo.cacheChatMedia(path, media.name) }
-                .onSuccess { uri ->
-                    _state.update { current ->
-                        current.copy(chatEntries = current.chatEntries.map { entry ->
-                            entry.copy(media = entry.media.map { item ->
-                                if (item.assetId == assetId && item.path == path) item.copy(localUri = uri, loading = false, error = "") else item
-                            })
+            val result = runCatching {
+                repo.cacheChatMedia(path, media.name, accountId = requestContext.accountId)
+            }
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentAccountRequest(requestContext)) return@launch
+            result.onSuccess { uri ->
+                _state.update { current ->
+                    current.copy(chatEntries = current.chatEntries.map { entry ->
+                        entry.copy(media = entry.media.map { item ->
+                            if (item.assetId == assetId && item.path == path) item.copy(localUri = uri, loading = false, error = "") else item
                         })
-                    }
-                    scheduleChatPersist()
+                    })
                 }
-                .onFailure {
-                    _state.update { current ->
-                        current.copy(chatEntries = current.chatEntries.map { entry ->
-                            entry.copy(media = entry.media.map { item ->
-                                if (item.assetId == assetId && item.path == path) item.copy(loading = false, error = getApplication<Application>().getString(R.string.media_preview_failed)) else item
-                            })
+                scheduleChatPersist(requestContext)
+            }.onFailure {
+                _state.update { current ->
+                    current.copy(chatEntries = current.chatEntries.map { entry ->
+                        entry.copy(media = entry.media.map { item ->
+                            if (item.assetId == assetId && item.path == path) item.copy(loading = false, error = getApplication<Application>().getString(R.string.media_preview_failed)) else item
                         })
-                    }
-                    emitMessage(R.string.media_preview_failed, UiMessageType.Error)
+                    })
                 }
+                emitMessage(R.string.media_preview_failed, UiMessageType.Error)
+            }
         }
     }
 
     fun loadChatAttachment(path: String) {
+        val requestContext = accountRequestContext()
         val attachment = _state.value.chatEntries.asSequence()
             .flatMap { it.attachments.asSequence() }
             .firstOrNull { it.path == path }
@@ -797,28 +893,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             })
         }
         viewModelScope.launch {
-            runCatching { repo.cacheChatMedia(path, attachment.name, scope = "upload") }
-                .onSuccess { uri ->
-                    _state.update { current ->
-                        current.copy(chatEntries = current.chatEntries.map { entry ->
-                            entry.copy(attachments = entry.attachments.map { item ->
-                                if (item.path == path) item.copy(localUri = uri, loading = false, error = "") else item
-                            })
+            val result = runCatching {
+                repo.cacheChatMedia(path, attachment.name, scope = "upload", accountId = requestContext.accountId)
+            }
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentAccountRequest(requestContext)) return@launch
+            result.onSuccess { uri ->
+                _state.update { current ->
+                    current.copy(chatEntries = current.chatEntries.map { entry ->
+                        entry.copy(attachments = entry.attachments.map { item ->
+                            if (item.path == path) item.copy(localUri = uri, loading = false, error = "") else item
                         })
-                    }
-                    scheduleChatPersist()
+                    })
                 }
-                .onFailure {
-                    val message = getApplication<Application>().getString(R.string.media_preview_failed)
-                    _state.update { current ->
-                        current.copy(chatEntries = current.chatEntries.map { entry ->
-                            entry.copy(attachments = entry.attachments.map { item ->
-                                if (item.path == path) item.copy(loading = false, error = message) else item
-                            })
+                scheduleChatPersist(requestContext)
+            }.onFailure {
+                val message = getApplication<Application>().getString(R.string.media_preview_failed)
+                _state.update { current ->
+                    current.copy(chatEntries = current.chatEntries.map { entry ->
+                        entry.copy(attachments = entry.attachments.map { item ->
+                            if (item.path == path) item.copy(loading = false, error = message) else item
                         })
-                    }
-                    emitMessage(R.string.media_preview_failed, UiMessageType.Error)
+                    })
                 }
+                emitMessage(R.string.media_preview_failed, UiMessageType.Error)
+            }
         }
     }
 
@@ -981,7 +1080,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
     fun loadProfileData() = viewModelScope.launch {
         val requestContext = accountRequestContext()
-        runCatching { repo.avatar() to repo.version() }
+        runCatching {
+            repo.avatar(accountId = requestContext.accountId) to
+                repo.version(accountId = requestContext.accountId)
+        }
             .onSuccess { values ->
                 if (isCurrentAccountRequest(requestContext)) {
                     _state.update { it.copy(avatarBytes = values.first, versions = values.second, error = "") }
@@ -1008,26 +1110,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         expectedEpoch: Long,
         reportFailure: Boolean,
     ) {
-        if (accountId.isBlank() || reconnectingAccountId == accountId) return
+        if (accountId.isBlank()) return
+        if (accountRestoreJob?.isActive == true && reconnectingAccountId == accountId) return
         accountRestoreJob?.cancel()
         reconnectingAccountId = accountId
-        accountRestoreJob = viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val ownerJob = currentCoroutineContext()[Job]
             try {
-                val credentials = runCatching { repo.ensureAccountSession(accountId) }
-                    .getOrElse {
-                        if (_state.value.preferences.currentAccountId == accountId && accountEpoch == expectedEpoch) {
-                            val usableSession = repo.credentialState(accountId).let {
-                                it.deviceToken.isNotBlank() && it.sessionToken.isNotBlank()
-                            }
-                            _state.update { current -> current.copy(configured = usableSession) }
-                            if (reportFailure) {
-                                val message = getApplication<Application>().getString(R.string.feedback_account_reconnect_required)
-                                _state.update { current -> current.copy(error = message) }
-                                _messages.emit(UiMessage(message, UiMessageType.Error))
-                            }
+                val result = runCatching { repo.ensureAccountSession(accountId) }
+                currentCoroutineContext().ensureActive()
+                val credentials = result.getOrElse {
+                    if (_state.value.preferences.currentAccountId == accountId && accountEpoch == expectedEpoch) {
+                        val usableSession = repo.credentialState(accountId).let {
+                            it.deviceToken.isNotBlank() && it.sessionToken.isNotBlank()
                         }
-                        return@launch
+                        currentCoroutineContext().ensureActive()
+                        _state.update { current -> current.copy(configured = usableSession) }
+                        if (reportFailure) {
+                            val message = getApplication<Application>().getString(R.string.feedback_account_reconnect_required)
+                            _state.update { current -> current.copy(error = message) }
+                            _messages.emit(UiMessage(message, UiMessageType.Error))
+                        }
                     }
+                    return@launch
+                }
                 if (_state.value.preferences.currentAccountId != accountId || accountEpoch != expectedEpoch) return@launch
                 _state.update {
                     it.copy(
@@ -1040,16 +1146,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 loadTasksInternal()
                 loadModulesInternal()
             } finally {
-                if (reconnectingAccountId == accountId) reconnectingAccountId = ""
+                if (accountRestoreJob === ownerJob) {
+                    accountRestoreJob = null
+                    reconnectingAccountId = ""
+                }
             }
         }
+        accountRestoreJob = job
+        job.start()
     }
 
     private suspend fun restoreAccountChat(accountId: String, expectedEpoch: Long) {
         if (accountId.isBlank()) return
         val clientId = conversationClientId()
         val existingRunId = _state.value.activeRunId
-        if (chatJob?.isActive == true && existingRunId.isNotBlank()) {
+        if (chatJob?.isActive == true && chatJobAccountId == accountId && existingRunId.isNotBlank()) {
             loadAgentConfigForAccount(accountId, expectedEpoch)
             loadStatusForAccount(accountId, _state.value.chatSessionId, expectedEpoch)
             loadConversationsForAccount(accountId, expectedEpoch)
@@ -1058,7 +1169,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         val storedRunId = _state.value.preferences.chatActiveRunId
         val storedSessionId = _state.value.preferences.chatSessionId
         val discoveredRun = if (storedRunId.isBlank()) {
-            runCatching { activeManagedRun(repo.activeRuns(clientId)) }.getOrNull()
+            runCatching {
+                activeManagedRun(repo.activeRuns(clientId, accountId = accountId))
+            }.getOrNull()
         } else {
             null
         }
@@ -1090,9 +1203,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             return
         }
         val target = runCatching {
-            conversationTarget(repo.activeConversation(clientId))
+            conversationTarget(repo.activeConversation(clientId, accountId = accountId))
         }.getOrNull() ?: runCatching {
-            latestOpenConversationTarget(repo.conversations(limit = 1))
+            latestOpenConversationTarget(repo.conversations(limit = 1, accountId = accountId))
         }.getOrNull() ?: ConversationTarget(
             sessionId = "app-${UUID.randomUUID()}",
             state = "open",
@@ -1101,7 +1214,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         if (target.sessionId.isBlank()) return
         val entries = if (target.rounds > 0) {
             runCatching {
-                parseHistoryMessages(repo.conversationMessages(target.sessionId), target.sessionId)
+                parseHistoryMessages(
+                    repo.conversationMessages(target.sessionId, accountId = accountId),
+                    target.sessionId,
+                )
             }.getOrNull()
         } else {
             emptyList()
@@ -1144,9 +1260,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     private fun resumePersistedRun(accountId: String, expectedEpoch: Long, runId: String) {
-        if (runId.isBlank() || chatJob?.isActive == true) return
+        if (runId.isBlank()) return
+        if (chatJob?.isActive == true && chatJobAccountId == accountId) return
+        chatJob?.cancel()
+        val requestContext = AccountRequestContext(accountId, expectedEpoch)
         ChatKeepAliveService.start(getApplication())
-        chatJob = viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val ownerJob = currentCoroutineContext()[Job]
             var cursor = 0L
             var prepared = false
             var terminalStatus = ""
@@ -1157,7 +1277,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                     accountEpoch == expectedEpoch &&
                     _state.value.activeRunId == runId
                 ) {
-                    val snapshotResult = runCatching { repo.runSnapshot(runId, cursor) }
+                    val snapshotResult = runCatching { repo.runSnapshot(runId, cursor, accountId) }
+                    currentCoroutineContext().ensureActive()
                     val snapshotFailure = snapshotResult.exceptionOrNull()
                     if (snapshotFailure != null) {
                         if (snapshotFailure.message.orEmpty().contains("(404)")) {
@@ -1169,9 +1290,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                         continue
                     }
                     val snapshot = snapshotResult.getOrThrow()
+                    if (!isCurrentAccountRequest(requestContext) || _state.value.activeRunId != runId) break
                     if (!prepared) {
                         prepared = true
                         _state.update { current ->
+                            if (current.preferences.currentAccountId != accountId ||
+                                accountEpoch != expectedEpoch ||
+                                current.activeRunId != runId
+                            ) return@update current
                             val existing = current.chatEntries.firstOrNull { it.id == runId }
                             val blank = (existing ?: ChatEntry(
                                 id = runId,
@@ -1210,7 +1336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                     }
                     if (snapshot.events.isNotEmpty()) {
                         cursor = maxOf(cursor, snapshot.events.maxOf { it.eventId })
-                        applyStreamEvents(runId, snapshot.events.map { it.event })
+                        applyStreamEvents(runId, snapshot.events.map { it.event }, requestContext)
                     }
                     cursor = maxOf(cursor, snapshot.lastEventId)
                     if (snapshot.terminal) {
@@ -1218,29 +1344,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                         break
                     }
                     runCatching {
-                        repo.resumeRun(runId, cursor) { eventId, event ->
-                            cursor = maxOf(cursor, eventId)
-                            applyStreamEvents(runId, listOf(event))
+                        repo.resumeRun(runId, cursor, accountId) { eventId, event ->
+                            if (isCurrentAccountRequest(requestContext) && _state.value.activeRunId == runId) {
+                                cursor = maxOf(cursor, eventId)
+                                applyStreamEvents(runId, listOf(event), requestContext)
+                            }
                         }
                     }.onFailure {
+                        currentCoroutineContext().ensureActive()
                         delay(MANAGED_RUN_RECONNECT_DELAY_MS)
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 if (terminalStatus.isNotBlank() && terminalStatus != "history") {
                     finishRecoveredRun(accountId, expectedEpoch, runId, terminalStatus)
                 }
             } finally {
-                if (_state.value.activeRunId != runId || !_state.value.streaming) {
-                    ChatKeepAliveService.stop(getApplication())
+                if (chatJob === ownerJob) {
+                    chatJob = null
+                    chatJobAccountId = ""
+                    if (_state.value.activeRunId != runId || !_state.value.streaming) {
+                        ChatKeepAliveService.stop(getApplication())
+                    }
                 }
-                if (chatJob === currentCoroutineContext()[Job]) chatJob = null
             }
         }
+        chatJob = job
+        chatJobAccountId = accountId
+        job.start()
     }
 
     private suspend fun restoreCompletedRunFromHistory(accountId: String, expectedEpoch: Long, runId: String) {
         val sessionId = _state.value.chatSessionId
-        val history = runCatching { parseHistoryMessages(repo.conversationMessages(sessionId), sessionId) }.getOrNull()
+        val history = runCatching {
+            parseHistoryMessages(
+                repo.conversationMessages(sessionId, accountId = accountId),
+                sessionId,
+            )
+        }.getOrNull()
         if (_state.value.preferences.currentAccountId != accountId || accountEpoch != expectedEpoch) return
         _state.update { current ->
             current.copy(
@@ -1250,6 +1391,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 chatStopping = false,
                 guidanceSubmitting = false,
             )
+        }
+        pendingNextTurnGuidance[accountId]?.takeIf { it.originRunId == runId }?.let {
+            pendingNextTurnGuidance.remove(accountId)
         }
         persistChatNow(accountId)
     }
@@ -1281,13 +1425,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 },
             )
         }
+        pendingNextTurnGuidance[accountId]?.takeIf { it.originRunId == runId }?.let {
+            pendingNextTurnGuidance.remove(accountId)
+        }
         persistChatNow(accountId)
         loadStatusForAccount(accountId, _state.value.chatSessionId, expectedEpoch)
         loadConversationsForAccount(accountId, expectedEpoch)
     }
 
     private suspend fun loadStatusForAccount(accountId: String, sessionId: String, expectedEpoch: Long) {
-        runCatching { repo.status(sessionId, conversationClientId()) }.onSuccess { value ->
+        runCatching {
+            repo.status(accountId = accountId, sessionId = sessionId, clientId = conversationClientId())
+        }.onSuccess { value ->
             if (_state.value.preferences.currentAccountId == accountId && accountEpoch == expectedEpoch) {
                 applyAuthoritativeStatus(value, accountId, expectedEpoch)
             }
@@ -1307,8 +1456,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             return
         }
         val resolvedEntries = runCatching {
-            parseHistoryMessages(
-                repo.conversationMessages(resolvedSessionId),
+                parseHistoryMessages(
+                repo.conversationMessages(resolvedSessionId, accountId = accountId),
                 resolvedSessionId,
             )
         }.getOrNull().orEmpty()
@@ -1326,7 +1475,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     private suspend fun loadConversationsForAccount(accountId: String, expectedEpoch: Long) {
-        runCatching { repo.conversations() }.onSuccess { value ->
+        runCatching { repo.conversations(accountId = accountId) }.onSuccess { value ->
             if (_state.value.preferences.currentAccountId == accountId && accountEpoch == expectedEpoch) {
                 _state.update { it.copy(conversations = value, error = "") }
             }
@@ -1334,7 +1483,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     private suspend fun loadAgentConfigForAccount(accountId: String, expectedEpoch: Long) {
-        runCatching { repo.config() }.onSuccess { value ->
+        runCatching { repo.config(accountId = accountId) }.onSuccess { value ->
             if (_state.value.preferences.currentAccountId == accountId && accountEpoch == expectedEpoch) {
                 _state.update { it.copy(agentConfig = value, modelCapabilities = null, error = "") }
             }
@@ -1491,6 +1640,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         viewModelScope.launch {
             val deletingCurrent = _state.value.preferences.currentAccountId == id
             repo.deleteAccount(id)
+            pendingNextTurnGuidance.remove(id)
             if (deletingCurrent) {
                 eventSocket?.stop()
                 unlockManager.lock()
@@ -1546,23 +1696,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         }
     }
 
-    fun switchAccount(id: String): Boolean {
+    /**
+     * Returns whether switching to [id] needs an explicit confirmation because
+     * the currently selected account still owns a bridge-managed run.  The
+     * Android app is only a subscriber to that run; confirming the switch
+     * detaches the local subscription and leaves the remote run untouched.
+     */
+    fun accountSwitchRequiresConfirmation(id: String): Boolean {
         val snapshot = _state.value
         if (id.isBlank() || snapshot.preferences.currentAccountId == id) return false
-        if (snapshot.streaming || snapshot.busy || snapshot.chatAttachmentUploading || snapshot.guidanceSubmitting) {
+        if (snapshot.preferences.accounts.none { it.id == id }) return false
+        if (snapshot.busy || snapshot.chatAttachmentUploading || snapshot.guidanceSubmitting) return false
+        return snapshot.streaming ||
+            snapshot.activeRunId.isNotBlank() ||
+            snapshot.preferences.chatActiveRunId.isNotBlank()
+    }
+
+    fun switchAccount(id: String, force: Boolean = false): Boolean {
+        val snapshot = _state.value
+        if (id.isBlank() || snapshot.preferences.currentAccountId == id) return false
+        if (snapshot.preferences.accounts.none { it.id == id }) return false
+        if (snapshot.busy || snapshot.chatAttachmentUploading || snapshot.guidanceSubmitting) {
             emitMessage(R.string.feedback_account_switch_busy, UiMessageType.Info)
+            return false
+        }
+        val activeRun = snapshot.streaming ||
+            snapshot.activeRunId.isNotBlank() ||
+            snapshot.preferences.chatActiveRunId.isNotBlank()
+        if (activeRun && !force) {
+            emitMessage(R.string.feedback_account_switch_confirm_required, UiMessageType.Info)
             return false
         }
         val outgoingAccountId = snapshot.preferences.currentAccountId
         val outgoingHistory = ApiClient.json.encodeToString(snapshot.chatEntries.takeLast(100))
         val outgoingSessionId = snapshot.chatSessionId
-        persistChatJob?.cancel()
-        accountRestoreJob?.cancel()
-        pendingNextTurnGuidance = null
+        val outgoingActiveRunId = snapshot.activeRunId
+        // A persisted run can survive a temporary disconnect with streaming=false
+        // (for example while the process is being restored).  It is still a
+        // bridge-owned run and must be described as detached after switching.
+        val detachedRun = activeRun && outgoingActiveRunId.isNotBlank()
+        val outgoingPersistence = if (outgoingAccountId.isNotBlank()) {
+            ChatPersistenceSnapshot(
+                accountId = outgoingAccountId,
+                historyJson = outgoingHistory,
+                sessionId = outgoingSessionId,
+                activeRunId = outgoingActiveRunId,
+            )
+        } else {
+            null
+        }
+        val switchGeneration = ++accountSwitchGeneration
+
+        // Invalidate every callback before cancelling the old local subscription.
+        // The bridge-owned run is deliberately not cancelled here.
         accountEpoch += 1L
+        detachLocalAccountRuntime()
         _state.update { current ->
             current.copy(
+                preferences = current.preferences.copy(
+                    currentAccountId = id,
+                    chatHistoryJson = "[]",
+                    chatSessionId = "",
+                    chatActiveRunId = "",
+                ),
                 configured = false,
+                unlocked = false,
                 chatEntries = emptyList(),
                 chatSessionId = "",
                 chatClosed = false,
@@ -1588,30 +1786,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 error = "",
             )
         }
-        viewModelScope.launch {
-            if (outgoingAccountId.isNotBlank() && outgoingSessionId.isNotBlank()) {
-                prefs.saveChatState(outgoingAccountId, outgoingHistory, outgoingSessionId)
+        // A rapid second tap should supersede the previous persistence job.  Do
+        // not queue stale account writes behind one another: an old LAN target
+        // must never be published after the user has already selected account B.
+        accountSwitchJob?.cancel()
+        val switchJob = viewModelScope.launch {
+            if (switchGeneration != accountSwitchGeneration) return@launch
+            // Publish the target locally first. The prefs collector performs a
+            // best-effort ensureAccountSession in the background; an unreachable
+            // target remains selected and can be switched away from immediately.
+            try {
+                prefs.switchCurrentAccount(
+                    targetAccountId = id,
+                    outgoingAccountId = outgoingPersistence?.accountId.orEmpty(),
+                    historyJson = outgoingPersistence?.historyJson ?: "[]",
+                    sessionId = outgoingPersistence?.sessionId.orEmpty(),
+                    activeRunId = outgoingPersistence?.activeRunId.orEmpty(),
+                )
+            } catch (cancelled: CancellationException) {
+                // A newer account tap deliberately cancels this persistence job;
+                // do not report that expected cancellation as a failed switch.
+                throw cancelled
+            } catch (_: Throwable) {
+                if (switchGeneration != accountSwitchGeneration) return@launch
+                // DataStore failure must not leave the in-memory UI pointing at
+                // an account that was never persisted. Restore the old snapshot,
+                // invalidate target callbacks, and reattach the old account in
+                // the background without cancelling its remote Run.
+                accountEpoch += 1L
+                observedAccountId = snapshot.preferences.currentAccountId
+                _state.value = snapshot.copy(
+                    error = getApplication<Application>().getString(R.string.feedback_account_switch_failed),
+                )
+                if (snapshot.unlocked) unlockManager.unlock() else unlockManager.lock()
+                if (snapshot.preferences.currentAccountId.isNotBlank()) {
+                    scheduleAccountReconnect(snapshot.preferences.currentAccountId, accountEpoch, reportFailure = false)
+                }
+                emitMessage(R.string.feedback_account_switch_failed, UiMessageType.Error)
+                return@launch
             }
-            eventSocket?.stop()
-            runCatching { repo.ensureAccountSession(id) }
-                .onSuccess {
-                    prefs.setCurrentAccount(id)
-                    if (repo.appPasswordConfigured(id)) {
-                        unlockManager.lock()
-                    } else {
-                        unlockManager.unlock()
-                        startSocket()
-                    }
-                }
-                .onFailure {
-                    val message = getApplication<Application>().getString(R.string.feedback_account_reconnect_required)
-                    // The target was never published as current, so restore the full
-                    // outgoing account UI instead of leaving a blank/disconnected chat.
-                    _state.value = snapshot.copy(error = message)
-                    _messages.emit(UiMessage(message, UiMessageType.Error))
-                    unlockManager.unlock()
-                    startSocket()
-                }
+            if (switchGeneration != accountSwitchGeneration) return@launch
+            if (repo.appPasswordConfigured(id)) unlockManager.lock() else unlockManager.unlock()
+            if (detachedRun) {
+                emitMessage(R.string.feedback_account_run_detached, UiMessageType.Info)
+            }
+        }
+        accountSwitchJob = switchJob
+        switchJob.invokeOnCompletion {
+            if (accountSwitchJob === switchJob) accountSwitchJob = null
         }
         return true
     }
@@ -1715,9 +1937,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     private suspend fun loadTasksInternal() {
         val requestContext = accountRequestContext()
         runCatching {
-            val plans = repo.taskPlans()
-            val crons = repo.cron()
-            repo.updateWidgetSummary()
+            val plans = repo.taskPlans(accountId = requestContext.accountId)
+            val crons = repo.cron(accountId = requestContext.accountId)
+            repo.updateWidgetSummary(accountId = requestContext.accountId)
             if (isCurrentAccountRequest(requestContext)) {
                 _state.update { it.copy(tasks = plans, cron = crons, error = "") }
             }
@@ -1731,7 +1953,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     private suspend fun loadStatusInternal() {
         val requestContext = accountRequestContext()
         val sessionId = _state.value.chatSessionId
-        runCatching { repo.status(sessionId, conversationClientId()) }
+        runCatching {
+            repo.status(
+                accountId = requestContext.accountId,
+                sessionId = sessionId,
+                clientId = conversationClientId(),
+            )
+        }
             .onSuccess { value ->
                 if (isCurrentAccountRequest(requestContext)) {
                     applyAuthoritativeStatus(value, requestContext.accountId, requestContext.epoch)
@@ -1745,11 +1973,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 }
             }
     }
-    private suspend fun loadAgentConfigInternal() = loadValue({ repo.config() }) { value -> copy(agentConfig = value) }
-    private suspend fun loadConversationsInternal() = loadValue({ repo.conversations() }) { value -> copy(conversations = value) }
+    private suspend fun loadAgentConfigInternal() {
+        val requestContext = accountRequestContext()
+        loadValue(
+            requestContext = requestContext,
+            block = { repo.config(accountId = requestContext.accountId) },
+            reducer = { value -> copy(agentConfig = value) },
+        )
+    }
+
+    private suspend fun loadConversationsInternal() {
+        val requestContext = accountRequestContext()
+        loadValue(
+            requestContext = requestContext,
+            block = { repo.conversations(accountId = requestContext.accountId) },
+            reducer = { value -> copy(conversations = value) },
+        )
+    }
     private suspend fun loadModulesInternal() {
         val requestContext = accountRequestContext()
-        runCatching { repo.expandsData() to repo.senses() }
+        runCatching {
+            repo.expandsData(accountId = requestContext.accountId) to
+                repo.senses(accountId = requestContext.accountId)
+        }
             .onSuccess { values ->
                 if (isCurrentAccountRequest(requestContext)) {
                     _state.update { it.copy(expands = values.first, senses = values.second, error = "") }
@@ -1766,7 +2012,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         val requestContext = accountRequestContext()
         val normalizedScope = scope.lowercase()
         require(normalizedScope == "upload" || normalizedScope == "download") { "unsupported file scope" }
-        runCatching { repo.files(normalizedScope, path, page) }
+        runCatching {
+            repo.files(normalizedScope, path, page, accountId = requestContext.accountId)
+        }
             .onSuccess { value ->
                 if (isCurrentAccountRequest(requestContext)) {
                     _state.update {
@@ -1782,27 +2030,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             }
     }
 
-    private fun scheduleChatPersist() {
+    private fun scheduleChatPersist(requestContext: AccountRequestContext? = null) {
+        val accountId = requestContext?.accountId ?: _state.value.preferences.currentAccountId
+        val persistenceContext = requestContext ?: AccountRequestContext(accountId, accountEpoch)
+        val captured = captureChatPersistenceSnapshot(accountId)
         persistChatJob?.cancel()
+        if (captured == null) return
         persistChatJob = viewModelScope.launch {
             delay(180)
-            persistChatNow()
+            if (isCurrentAccountRequest(persistenceContext)) {
+                persistChatSnapshot(captured)
+            }
         }
     }
 
     private suspend fun persistChatNow(accountId: String = _state.value.preferences.currentAccountId) {
+        val captured = captureChatPersistenceSnapshot(accountId) ?: return
+        persistChatSnapshot(captured)
+    }
+
+    private fun captureChatPersistenceSnapshot(accountId: String): ChatPersistenceSnapshot? {
         val snapshot = _state.value
-        if (accountId.isBlank() || snapshot.chatSessionId.isBlank()) return
+        if (accountId.isBlank() || snapshot.preferences.currentAccountId != accountId || snapshot.chatSessionId.isBlank()) return null
+        return ChatPersistenceSnapshot(
+            accountId = accountId,
+            historyJson = ApiClient.json.encodeToString(snapshot.chatEntries.takeLast(100)),
+            sessionId = snapshot.chatSessionId,
+            activeRunId = snapshot.activeRunId,
+        )
+    }
+
+    private suspend fun persistChatSnapshot(snapshot: ChatPersistenceSnapshot) {
         prefs.saveChatState(
-            accountId,
-            ApiClient.json.encodeToString(snapshot.chatEntries.takeLast(100)),
-            snapshot.chatSessionId,
+            snapshot.accountId,
+            snapshot.historyJson,
+            snapshot.sessionId,
             snapshot.activeRunId,
         )
     }
 
-    private suspend fun loadValue(block: suspend () -> JsonElement, reducer: AppUiState.(JsonElement) -> AppUiState) {
-        val requestContext = accountRequestContext()
+    private suspend fun loadValue(
+        block: suspend () -> JsonElement,
+        reducer: AppUiState.(JsonElement) -> AppUiState,
+    ) = loadValue(accountRequestContext(), block, reducer)
+
+    private suspend fun loadValue(
+        requestContext: AccountRequestContext,
+        block: suspend () -> JsonElement,
+        reducer: AppUiState.(JsonElement) -> AppUiState,
+    ) {
         runCatching { block() }
             .onSuccess { value ->
                 if (isCurrentAccountRequest(requestContext)) {
@@ -1823,6 +2099,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
 
     private fun isCurrentAccountRequest(value: AccountRequestContext): Boolean =
         value.accountId == _state.value.preferences.currentAccountId && value.epoch == accountEpoch
+
+    /**
+     * Detaches only Android-local observers for the previously selected account.
+     * The bridge-owned run is intentionally left untouched so it can be resumed
+     * after that account becomes reachable again.
+     */
+    private fun detachLocalAccountRuntime() {
+        socketStartGeneration += 1L
+        reconnectingAccountId = ""
+        persistChatJob?.cancel()
+        persistChatJob = null
+        accountRestoreJob?.cancel()
+        accountRestoreJob = null
+        chatJob?.cancel()
+        chatJob = null
+        chatJobAccountId = ""
+        eventSocket?.stop()
+        eventSocket = null
+        DeviceActionReporter.detach()
+        ChatKeepAliveService.stop(getApplication())
+        unlockManager.lock()
+    }
 
     private fun launchBusy(block: suspend () -> Unit) =
         launchBusyInternal(
@@ -1900,11 +2198,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     private suspend fun currentAccount(): AccountConfig? = prefs.snapshot().let { values -> values.accounts.firstOrNull { it.id == values.currentAccountId } }
 
     private suspend fun startSocket() {
-        val account = currentAccount() ?: return
+        val socketEpoch = accountEpoch
+        val generation = socketStartGeneration + 1L
+        socketStartGeneration = generation
+        val selectedAccountId = _state.value.preferences.currentAccountId
+        val account = _state.value.preferences.accounts.firstOrNull { it.id == selectedAccountId } ?: return
+        if (selectedAccountId.isBlank()) return
         val secrets = repo.secrets(account.id)
         if (secrets.deviceToken.isBlank() || secrets.sessionToken.isBlank()) return
-        val bundle = repo.bundle().second
+        if (selectedAccountId != _state.value.preferences.currentAccountId || accountEpoch != socketEpoch || socketStartGeneration != generation) return
+        val bundle = repo.bundle(account.id).second
+        if (selectedAccountId != _state.value.preferences.currentAccountId || accountEpoch != socketEpoch || socketStartGeneration != generation) return
         eventSocket?.stop()
+        var socketRef: EventSocket? = null
         val socket = EventSocket(
             scope = viewModelScope,
             client = bundle.client,
@@ -1913,22 +2219,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             sessionToken = secrets.sessionToken,
             deviceId = deviceId,
             onEvent = { event ->
-                if (_state.value.preferences.currentAccountId == account.id) onEvent(event)
+                if (eventSocket === socketRef &&
+                    _state.value.preferences.currentAccountId == account.id &&
+                    accountEpoch == socketEpoch &&
+                    socketStartGeneration == generation
+                ) onEvent(event)
             },
-            onOpen = { DeviceActionReporter.flush(getApplication(), account.username, deviceId) },
+            onOpen = {
+                if (eventSocket === socketRef &&
+                    _state.value.preferences.currentAccountId == account.id &&
+                    accountEpoch == socketEpoch &&
+                    socketStartGeneration == generation
+                ) {
+                    DeviceActionReporter.flush(getApplication(), account.username, deviceId)
+                }
+            },
             onAuthenticationFailed = {
-                if (_state.value.preferences.currentAccountId == account.id) {
+                if (eventSocket === socketRef &&
+                    _state.value.preferences.currentAccountId == account.id &&
+                    accountEpoch == socketEpoch &&
+                    socketStartGeneration == generation
+                ) {
                     viewModelScope.launch {
                         repo.clearSession(account.id)
+                        if (eventSocket !== socketRef ||
+                            _state.value.preferences.currentAccountId != account.id ||
+                            accountEpoch != socketEpoch ||
+                            socketStartGeneration != generation
+                        ) return@launch
                         _state.update { it.copy(configured = false) }
                         scheduleAccountReconnect(account.id, accountEpoch, reportFailure = true)
                     }
                 }
             },
         )
+        socketRef = socket
+        if (_state.value.preferences.currentAccountId != account.id ||
+            accountEpoch != socketEpoch ||
+            socketStartGeneration != generation
+        ) {
+            socket.stop()
+            return
+        }
         eventSocket = socket
         DeviceActionReporter.attach(account.username, deviceId) { commandId, status, detail ->
-            socket.sendDeviceResult(commandId, status, detail)
+            if (eventSocket === socketRef &&
+                _state.value.preferences.currentAccountId == account.id &&
+                accountEpoch == socketEpoch &&
+                socketStartGeneration == generation
+            ) {
+                socket.sendDeviceResult(commandId, status, detail)
+            } else false
         }
         socket.start()
     }

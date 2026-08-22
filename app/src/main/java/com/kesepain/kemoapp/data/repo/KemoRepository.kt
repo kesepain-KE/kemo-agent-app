@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
@@ -393,11 +394,14 @@ class KemoRepository(private val context: Context) {
     }
 
     suspend fun health(): JsonElement = call { it.health() }
-    suspend fun conversations(limit: Int = 50): JsonElement = call { it.conversations(limit) }
+    suspend fun conversations(limit: Int = 50, accountId: String? = null): JsonElement =
+        call(accountId) { it.conversations(limit) }
 
-    suspend fun activeConversation(clientId: String): JsonElement = call { it.activeConversation(clientId) }
+    suspend fun activeConversation(clientId: String, accountId: String? = null): JsonElement =
+        call(accountId) { it.activeConversation(clientId) }
     suspend fun deleteAllConversations(): JsonElement = call { it.deleteAllConversations() }
-    suspend fun conversationMessages(id: String): JsonElement = call { it.conversationMessages(id) }
+    suspend fun conversationMessages(id: String, accountId: String? = null): JsonElement =
+        call(accountId) { it.conversationMessages(id) }
     suspend fun deleteConversation(id: String, clientId: String = ""): JsonElement =
         call { it.deleteConversation(id, clientId) }
     suspend fun closeConversation(id: String, clientId: String = ""): JsonElement =
@@ -425,20 +429,27 @@ class KemoRepository(private val context: Context) {
         ).toRequestBody(ApiClient.jsonMediaType)
         return call { it.submitGuidance(body) }
     }
-    suspend fun cancelRun(runId: String): JsonElement = call { it.cancelRun(runId) }
+    suspend fun cancelRun(runId: String, accountId: String? = null): JsonElement =
+        call(accountId) { it.cancelRun(runId) }
 
-    suspend fun activeRuns(clientId: String, sessionId: String = ""): JsonElement =
-        call { it.activeRuns(clientId, sessionId) }
+    suspend fun activeRuns(clientId: String, sessionId: String = "", accountId: String? = null): JsonElement =
+        call(accountId) { it.activeRuns(clientId, sessionId) }
 
-    suspend fun runSnapshot(runId: String, after: Long = 0): ManagedRunSnapshot =
-        parseManagedRunSnapshot(call { it.runSnapshot(runId, after) })
-    suspend fun taskPlans(): JsonElement = call { it.taskPlans() }
-    suspend fun cron(): JsonElement = call { it.cron() }
-    suspend fun status(sessionId: String = "", clientId: String = ""): JsonElement = call { it.status(sessionId, clientId) }
-    suspend fun expands(): JsonElement = call { it.expands() }
-    suspend fun expandsData(): JsonElement = call { it.expandsData() }
-    suspend fun senses(): JsonElement = call { it.senses() }
-    suspend fun files(scope: String, path: String = "", page: Int = 1): JsonElement = call { it.files(scope, path, page) }
+    suspend fun runSnapshot(runId: String, after: Long = 0, accountId: String? = null): ManagedRunSnapshot =
+        parseManagedRunSnapshot(call(accountId) { it.runSnapshot(runId, after) })
+    suspend fun taskPlans(accountId: String? = null): JsonElement = call(accountId) { it.taskPlans() }
+    suspend fun cron(accountId: String? = null): JsonElement = call(accountId) { it.cron() }
+    suspend fun status(sessionId: String = "", clientId: String = "", accountId: String? = null): JsonElement =
+        call(accountId) { it.status(sessionId, clientId) }
+    suspend fun expands(accountId: String? = null): JsonElement = call(accountId) { it.expands() }
+    suspend fun expandsData(accountId: String? = null): JsonElement = call(accountId) { it.expandsData() }
+    suspend fun senses(accountId: String? = null): JsonElement = call(accountId) { it.senses() }
+    suspend fun files(
+        scope: String,
+        path: String = "",
+        page: Int = 1,
+        accountId: String? = null,
+    ): JsonElement = call(accountId) { it.files(scope, path, page) }
     suspend fun uploadFile(uri: Uri, directory: String): JsonElement = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         var displayName = uri.lastPathSegment.orEmpty().substringAfterLast('/').substringAfterLast('\\')
@@ -473,8 +484,13 @@ class KemoRepository(private val context: Context) {
         if (text.isBlank()) JsonObject(emptyMap()) else ApiClient.json.parseToJsonElement(text)
     }
 
-    suspend fun cacheChatMedia(path: String, name: String, scope: String = "download"): String = withContext(Dispatchers.IO) {
-        val (account, bundle) = bundle()
+    suspend fun cacheChatMedia(
+        path: String,
+        name: String,
+        scope: String = "download",
+        accountId: String? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val (account, bundle) = bundle(accountId)
         val response = bundle.rest.downloadFile(scope = scope, path = path)
         if (!response.isSuccessful) {
             if (response.code() == 401 || response.code() == 403) onSessionExpired?.invoke(account.id)
@@ -488,7 +504,7 @@ class KemoRepository(private val context: Context) {
             .take(180)
             .ifBlank { "media.bin" }
         val directory = File(context.cacheDir, "chat-media").apply { mkdirs() }
-        val target = File(directory, "${sha256("$scope:$path").take(16)}-$safeName")
+        val target = File(directory, "${sha256("${account.id}:$scope:$path").take(16)}-$safeName")
         body.byteStream().use { input ->
             target.outputStream().use { output ->
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -508,11 +524,11 @@ class KemoRepository(private val context: Context) {
     suspend fun searchKnowledge(query: String): JsonElement = call { it.knowledgeSearch(query) }
     suspend fun models(refresh: Boolean = false): JsonElement = call { it.models(refresh) }
     suspend fun modelCapabilities(model: String, refresh: Boolean = false): JsonElement = call { it.modelCapabilities(model, refresh) }
-    suspend fun config(): JsonElement = call { it.config() }
-    suspend fun version(): JsonElement = call { it.version() }
+    suspend fun config(accountId: String? = null): JsonElement = call(accountId) { it.config() }
+    suspend fun version(accountId: String? = null): JsonElement = call(accountId) { it.version() }
 
-    suspend fun avatar(): ByteArray? = withContext(Dispatchers.IO) {
-        val (account, bundle) = bundle()
+    suspend fun avatar(accountId: String? = null): ByteArray? = withContext(Dispatchers.IO) {
+        val (account, bundle) = bundle(accountId)
         val response = bundle.rest.avatar()
         if (response.code() == 204) return@withContext null
         if (!response.isSuccessful) {
@@ -622,8 +638,17 @@ class KemoRepository(private val context: Context) {
         return call { it.patchConfig(body) }
     }
 
-    suspend fun streamChat(prompt: String, sessionId: String, runId: String, clientId: String, uploadedFiles: List<String>, reasoningEffort: String, onEvent: (StreamEvent) -> Unit) = withContext(Dispatchers.IO) {
-        val (account, bundle) = bundle()
+    suspend fun streamChat(
+        prompt: String,
+        sessionId: String,
+        runId: String,
+        clientId: String,
+        uploadedFiles: List<String>,
+        reasoningEffort: String,
+        accountId: String? = null,
+        onEvent: (StreamEvent) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val (account, bundle) = bundle(accountId)
         val parser = ChatStreamParser()
         val body = ChatRequestDto(
             sessionId = sessionId,
@@ -644,7 +669,7 @@ class KemoRepository(private val context: Context) {
         var terminal = false
         var initialFailure: Throwable? = null
         try {
-            streamClient.newCall(ApiClient.chatRequest(bundle, body)).execute().use { response ->
+            executeCancellable(streamClient.newCall(ApiClient.chatRequest(bundle, body))) { response ->
                 if (!response.isSuccessful) {
                     if (response.code == 401 || response.code == 403) onSessionExpired?.invoke(account.id)
                     error("chat failed (${response.code})")
@@ -665,7 +690,7 @@ class KemoRepository(private val context: Context) {
         while (!terminal) {
             currentCoroutineContext().ensureActive()
             val snapshot = try {
-                runSnapshot(runId, cursor)
+                runSnapshot(runId, cursor, account.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -683,7 +708,7 @@ class KemoRepository(private val context: Context) {
             if (snapshot.terminal) break
             try {
                 var resumeTerminal = false
-                resumeRun(runId, cursor) { eventId, event ->
+                resumeRun(runId, cursor, account.id) { eventId, event ->
                     cursor = maxOf(cursor, eventId)
                     onEvent(event)
                     if (event is StreamEvent.Done || event is StreamEvent.Error) resumeTerminal = true
@@ -700,9 +725,10 @@ class KemoRepository(private val context: Context) {
     suspend fun resumeRun(
         runId: String,
         after: Long,
+        accountId: String? = null,
         onEvent: (eventId: Long, event: StreamEvent) -> Unit,
     ): Unit = withContext(Dispatchers.IO) {
-        val (account, bundle) = bundle()
+        val (account, bundle) = bundle(accountId)
         val parser = ChatStreamParser()
         val url = bundle.baseUrl.toHttpUrl().newBuilder()
             .addPathSegments("v1/runs")
@@ -714,7 +740,7 @@ class KemoRepository(private val context: Context) {
         val streamClient = bundle.client.newBuilder()
             .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
             .build()
-        streamClient.newCall(request).execute().use { response ->
+        executeCancellable(streamClient.newCall(request)) { response ->
             if (!response.isSuccessful) {
                 if (response.code == 401 || response.code == 403) onSessionExpired?.invoke(account.id)
                 error("run resume failed (${response.code})")
@@ -725,6 +751,25 @@ class KemoRepository(private val context: Context) {
     }
 
     private data class SseConsumeResult(val lastEventId: Long, val terminal: Boolean)
+
+    /**
+     * Keeps cancellation attached until the response body has been fully consumed.
+     * Returning a raw [okhttp3.Response] would dispose the cancellation hook before
+     * [consumeSse] starts its unbounded read, leaving an old account stream alive
+     * after a local account switch.
+     */
+    private suspend fun <T> executeCancellable(
+        call: okhttp3.Call,
+        consume: (okhttp3.Response) -> T,
+    ): T = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        try {
+            val result = call.execute().use(consume)
+            if (continuation.isActive) continuation.resumeWith(Result.success(result))
+        } catch (failure: Throwable) {
+            if (continuation.isActive) continuation.resumeWith(Result.failure(failure))
+        }
+    }
 
     private fun consumeSse(
         response: okhttp3.Response,
@@ -764,8 +809,8 @@ class KemoRepository(private val context: Context) {
         return true
     }
 
-    suspend fun updateWidgetSummary() {
-        val data = taskPlans()
+    suspend fun updateWidgetSummary(accountId: String? = null) {
+        val data = taskPlans(accountId)
         val items = flattenObjects(data)
         val pending = items.count { (it["status"] as? JsonPrimitive)?.contentOrNull in setOf("pending", "approved", "awaiting_approval") }
         val latest = items.firstNotNullOfOrNull {
@@ -774,8 +819,11 @@ class KemoRepository(private val context: Context) {
         prefs.setWidgetSummary(pending, latest)
     }
 
-    private suspend fun call(block: suspend (com.kesepain.kemoapp.data.remote.RestApi) -> retrofit2.Response<okhttp3.ResponseBody>): JsonElement {
-        val (account, bundle) = bundle()
+    private suspend fun call(
+        accountId: String? = null,
+        block: suspend (com.kesepain.kemoapp.data.remote.RestApi) -> retrofit2.Response<okhttp3.ResponseBody>,
+    ): JsonElement {
+        val (account, bundle) = bundle(accountId)
         val response = block(bundle.rest)
         val text = response.body()?.string().orEmpty()
         if (!response.isSuccessful) {

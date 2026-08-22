@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-1.1.7-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-1.1.8-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -188,7 +188,9 @@ kemo-agent-app 并不试图替代网页端或命令行。
 
 ## 当前状态
 
-当前版本：`1.1.7`（versionCode 9）
+当前版本：`1.1.8`（versionCode 10）
+
+`1.1.8` 聚焦多账号离线切换与运行隔离稳定性：当局域网账号仍有远端任务运行、但手机已经离开局域网时，App 会明确提示并允许用户强制切换到其他账号；确认只断开本机查看连接，不会取消桥接端任务。聊天历史、会话 ID、活动 Run、流式请求、运行快照、WebSocket 和媒体缓存均按账号绑定，旧账号的迟到回调不会污染新账号；切回旧账号后可继续通过桥接快照恢复任务。该版本同时补充按账号保存的待发送引导、快速连续切换保护和离线切换合同测试。
 
 `1.1.7` 聚焦 Android 权限、设备操作与前台渲染稳定性：“我的 → App 配置”新增权限与后台运行中心，集中检查通知、电池优化豁免、ColorOS 自启动指引、安装更新与系统处理器能力；补齐 Android 11+ 闹钟、倒计时、日历和待办 Intent 的包可见性声明，修复 ColorOS 上 `timer.start` 被误报为 `system_handler_unavailable`；修复连续空行触发的流式 Markdown 越界闪退，并移除自定义图片与视频背景的实时模糊合成。
 

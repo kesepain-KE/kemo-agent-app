@@ -32,6 +32,9 @@ class ChatKeepAliveContractTest {
         assertTrue(viewModel.contains("ChatKeepAliveService.start(getApplication())"))
         assertTrue(viewModel.contains("ChatKeepAliveService.stop(getApplication())"))
         assertTrue(viewModel.contains("resumePersistedRun"))
-        assertTrue(viewModel.contains("repo.runSnapshot(runId, cursor)"))
+        assertTrue(
+            "managed-run snapshots must stay pinned to the account that owns the run",
+            viewModel.contains("repo.runSnapshot(runId, cursor, accountId)"),
+        )
     }
 }

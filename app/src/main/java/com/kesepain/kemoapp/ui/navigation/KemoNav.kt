@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -33,6 +34,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -98,6 +101,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
     val appAbout by viewModel.appAbout.collectAsState()
     val window = LocalView.current.context.findActivity()?.window
     var editingAccountId by remember { mutableStateOf<String?>(null) }
+    var pendingForcedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route.orEmpty()
     val mainRoute = tabs.any { it.route == route }
@@ -131,6 +135,39 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                 duration = if (message.type == UiMessageType.Error) SnackbarDuration.Long else SnackbarDuration.Short,
             )
         }
+    }
+    val navigateToChat: () -> Unit = {
+        navController.navigate("chat") {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = false
+            }
+            launchSingleTop = true
+            restoreState = false
+        }
+    }
+    val pendingForcedAccount = state.preferences.accounts.firstOrNull { it.id == pendingForcedAccountId }
+    if (pendingForcedAccount != null) {
+        AlertDialog(
+            onDismissRequest = { pendingForcedAccountId = null },
+            title = { Text(stringResource(R.string.feedback_account_switch_force_title)) },
+            text = { Text(stringResource(R.string.feedback_account_switch_force_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val accountId = pendingForcedAccount.id
+                        pendingForcedAccountId = null
+                        if (viewModel.switchAccount(accountId, force = true)) navigateToChat()
+                    },
+                ) {
+                    Text(stringResource(R.string.feedback_account_switch_force_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingForcedAccountId = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 840.dp
@@ -279,14 +316,10 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     MainViewModel.ACCOUNT_TRANSFER_IMPORT_KEY in pendingKeys,
                     MainViewModel.ACCOUNT_TRANSFER_EXPORT_KEY in pendingKeys,
                     onSwitch = { accountId ->
-                        if (viewModel.switchAccount(accountId)) {
-                            navController.navigate("chat") {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = false
-                                }
-                                launchSingleTop = true
-                                restoreState = false
-                            }
+                        if (viewModel.accountSwitchRequiresConfirmation(accountId)) {
+                            pendingForcedAccountId = accountId
+                        } else if (viewModel.switchAccount(accountId)) {
+                            navigateToChat()
                         }
                     },
                     onEdit = { accountId -> editingAccountId = accountId; navController.navigate("connect") },

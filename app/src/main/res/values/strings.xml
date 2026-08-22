@@ -104,7 +104,7 @@
     <string name="security">安全</string>
     <string name="auto_lock">后台 5 分钟自动锁定</string>
     <string name="about">关于</string>
-    <string name="version">版本 1.1.7</string>
+    <string name="version">版本 1.1.8</string>
     <string name="version_details">版本详情</string>
     <string name="main_version">主版本</string>
     <string name="core_version">核心版本</string>
@@ -442,8 +442,14 @@
     <string name="feedback_account_exported">加密账号文件已导出</string>
     <string name="feedback_account_import_failed">账号导入失败，请检查文件和加密密码</string>
     <string name="feedback_account_export_failed">账号导出失败，请检查密码和保存位置</string>
-    <string name="feedback_account_switch_busy">当前操作完成后才能切换账号</string>
+ <string name="feedback_account_switch_busy">当前操作完成后才能切换账号</string>
+ <string name="feedback_account_switch_confirm_required">当前账号有正在运行的任务，请确认是否强制切换</string>
+ <string name="feedback_account_switch_force_title">当前账号有任务正在运行</string>
+ <string name="feedback_account_switch_force_message">强制切换只会断开本机的查看连接，原任务仍由原智能体实例继续执行。恢复连接后可以继续查看任务进度。是否继续？</string>
+    <string name="feedback_account_switch_force_confirm">强制切换</string>
+    <string name="feedback_account_switch_failed">账号切换未能保存，已恢复原账号连接，请稍后重试</string>
     <string name="feedback_account_reconnect_required">该账号的保存凭据无法恢复连接，请编辑账号后重新连接</string>
+ <string name="feedback_account_run_detached">已切换账号；原账号任务仍由原实例继续执行，恢复连接后可继续查看</string>
     <string name="feedback_theme_restored">主题已恢复</string>
     <string name="about_project_information">项目信息</string>
     <string name="about_app_ui_version">App UI 版本</string>

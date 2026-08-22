@@ -104,7 +104,7 @@
     <string name="security">Security</string>
     <string name="auto_lock">Lock after 5 minutes in background</string>
     <string name="about">About</string>
-    <string name="version">Version 1.1.7</string>
+    <string name="version">Version 1.1.8</string>
     <string name="version_details">Version details</string>
     <string name="main_version">Main version</string>
     <string name="core_version">Core version</string>
@@ -442,8 +442,14 @@
     <string name="feedback_account_exported">Encrypted account file exported</string>
     <string name="feedback_account_import_failed">Account import failed. Check the file and encryption password</string>
     <string name="feedback_account_export_failed">Account export failed. Check the password and save location</string>
-    <string name="feedback_account_switch_busy">Wait for the current operation to finish before switching accounts</string>
+ <string name="feedback_account_switch_busy">Wait for the current operation to finish before switching accounts</string>
+ <string name="feedback_account_switch_confirm_required">The current account has a running task. Confirm before forcing an account switch</string>
+ <string name="feedback_account_switch_force_title">A task is still running on this account</string>
+ <string name="feedback_account_switch_force_message">Force switching only disconnects the local viewer on this phone. The original task will continue on its original agent instance and can be viewed again after reconnecting. Continue?</string>
+    <string name="feedback_account_switch_force_confirm">Force switch</string>
+    <string name="feedback_account_switch_failed">The account switch could not be saved. The previous account connection was restored; try again later.</string>
     <string name="feedback_account_reconnect_required">The saved credentials for this account could not restore the connection. Edit the account and reconnect</string>
+ <string name="feedback_account_run_detached">Account switched. The previous run remains managed by its original instance and can be viewed again after reconnecting</string>
     <string name="feedback_theme_restored">Theme restored</string>
     <string name="about_project_information">Project information</string>
     <string name="about_app_ui_version">App UI version</string>

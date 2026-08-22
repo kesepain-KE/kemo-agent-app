@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-1.1.7-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-1.1.8-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -188,7 +188,9 @@ No matter which entry point you use, it connects to the same agent, the same his
 
 ## Current status
 
-Current version: `1.1.7` (versionCode 9)
+Current version: `1.1.8` (versionCode 10)
+
+`1.1.8` focuses on offline multi-account switching and run isolation. When a LAN account still owns a remote run but the phone has left that network, the App now explains the state and lets the user force-switch to another account; confirmation detaches only the local viewer and never cancels the bridge-owned run. Chat history, session IDs, active run IDs, streaming requests, run snapshots, WebSockets, and media caches are account-scoped, so late callbacks from the old account cannot contaminate the new one; returning to the old account can resume the run from the bridge snapshot. This release also scopes queued guidance per account, protects rapid consecutive switches, and adds offline-switch contract coverage.
 
 `1.1.7` focuses on Android permissions, device actions, and foreground rendering stability. A new Permissions & background operation center under Profile → App configuration consolidates notification access, battery-optimization exemption, ColorOS autostart guidance, update installation, and system-handler capability checks. Android 11+ package-visibility declarations now cover alarm, timer, calendar-event, and to-do Intents, fixing `timer.start` being misreported as `system_handler_unavailable` on ColorOS. The release also fixes a streaming Markdown crash caused by repeated blank lines and removes real-time blur composition from custom image and video backgrounds.
 
