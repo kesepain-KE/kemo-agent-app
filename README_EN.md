@@ -44,7 +44,7 @@ It is the Android companion of the kemo ecosystem. After connecting to your depl
 | Scenario | What kemo-agent-app provides |
 |---|---|
 | On the go | Keep streaming conversations with your agent and inspect its reasoning and tool results without returning to the computer |
-| Task progress | Review task plans, approve, pause, or abort steps; a home-screen widget keeps pending work visible |
+| Task progress | Review plan progress and scheduled tasks; pause running plans for the current app conversation on tablets |
 | Quick checks | See whether the Kemo service is online, along with metrics such as sessions, queue, cache, and context |
 | File exchange | Browse the workspace, upload files, download agent-generated results, and preview common formats |
 | Capability management | Inspect registered extensions, perception sources, and injected data |
@@ -78,15 +78,28 @@ The chat screen is organized around real conversations rather than a single inpu
 - Search, paginate, rename, and delete app conversations with confirmation. Pins and favorites are stored per account on this device only, not synced to the web or another device;
 - Attachments can be added and handed to the agent;
 - On phones, type `/` in the message field to show the command picker above it. Choose `/new`, `/save`, `/clear`, `/compress`, or `/retry`. Clearing requires confirmation; recognized commands are not sent to the model.
+- On phones and tablets, the composer shows the current conversation’s cumulative cache hit rate and context usage, including updates during generation. Tap for the token breakdown, dynamic context, effective input limit, auto-compaction threshold, and card history stats.
+- Reasoning, tools, and interim replies follow the framework’s web ordering. After successful completion, tap the assistant avatar to expand the process; the final reply stays separate.
 
 ---
+
+## Tablet workspace
+
+The same APK adapts to the available window. In landscape, tablets show a narrow rail, a centered chat column, and a workbench on the right. In portrait or a narrow window, the workbench opens as a side panel. The rail opens plans, usage, files and artifacts, read-only references, and settings.
+
+Hiding the workbench raises the chat column’s width limit from 640 dp to 752 dp. Account settings, task and module details, and file previews open in the right pane without losing the chat draft.
+
+- Use `Ctrl+K` / `⌘K` to search conversations and knowledge. Citing a document adds its framework-relative path to the current draft without sending it.
+- On a physical keyboard, Enter sends and Shift+Enter inserts a line break. Enter does not send while the input method is composing text.
+- Type `/` or `\` in the composer to show commands above it. Use `/compress` to compact context, `/undo` to withdraw the last round, or `/workbench` to toggle the workbench.
+- The model and reasoning controls sit below the message field, to the left of the cache hit rate.
+- The tablet follows the bridge’s write boundaries. Change protected knowledge, skill, expansion, perception, and plugin settings in the framework’s web interface.
 
 ## Tasks: every step stays visible
 
 The tasks screen covers both task plans and scheduled tasks:
 
-- Task plans can be filtered by status (pending, running, completed, failed) with step progress shown;
-- Approve, pause, resume, or abort to keep control of the pace;
+- Review plan status and step progress. On tablets, pause approved or running plans in the current app conversation;
 - Scheduled tasks are read-only on the mobile workbench. Open a user task to read its instructions; system maintenance tasks show only a summary;
 - A home-screen widget shows pending approvals and the latest task, tapping through to the tasks screen;
 - The `kemo://task` deep link opens the task screen from any entry point.
