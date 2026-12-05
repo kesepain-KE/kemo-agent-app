@@ -8,12 +8,18 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +29,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
@@ -30,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -45,14 +54,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.FolderOpen
@@ -73,9 +83,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +93,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,9 +109,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -116,11 +128,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kesepain.kemoapp.R
-import com.kesepain.kemoapp.FilePreviewUi
+import com.kesepain.kemoapp.data.repo.FileArea
+import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.ui.screens.files.FileActions
 import com.kesepain.kemoapp.data.stream.ChatEntry
 import com.kesepain.kemoapp.data.stream.ChatAttachmentUi
 import com.kesepain.kemoapp.data.stream.ChatMediaUi
@@ -134,9 +151,8 @@ import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
 import com.kesepain.kemoapp.ui.components.SafeMarkdown
 import com.kesepain.kemoapp.ui.components.ChatMediaCard
 import com.kesepain.kemoapp.ui.components.warmMarkdownState
-import com.kesepain.kemoapp.ui.components.JsonRecord
-import com.kesepain.kemoapp.ui.components.records
 import com.kesepain.kemoapp.ui.screens.files.FilePreviewDialog
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -148,18 +164,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
-import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatScreen(
+internal fun ChatScreen(
     entries: List<ChatEntry>,
-    conversations: JsonElement?,
+    historyUi: HistoryUi,
+    historyActions: HistoryActions,
     status: JsonElement?,
     streaming: Boolean,
     chatClosed: Boolean,
@@ -168,11 +182,8 @@ fun ChatScreen(
     reasoningEffortAvailable: Boolean,
     reasoningEffortBusy: Boolean,
     onReasoningEffortChange: (String) -> Unit,
-    onLoadHistory: () -> Unit,
-    onSelectConversation: (String) -> Unit,
-    onDeleteConversation: (String) -> Unit,
-    onDeleteAllConversations: () -> Unit,
     onSend: (String, String) -> Unit,
+    onNewConversation: () -> Unit,
     onClearConversation: () -> Unit,
     onRetryLastResponse: (String) -> Unit,
     onCompressConversation: () -> Unit,
@@ -186,15 +197,18 @@ fun ChatScreen(
     onRemoveAttachment: (String) -> Unit,
     onStop: () -> Unit,
     onLoadMedia: (String, String) -> Unit,
-    onDownloadMedia: (String) -> Unit,
     onLoadAttachment: (String) -> Unit,
-    filePreview: FilePreviewUi?,
-    filePreviewDownloading: Boolean,
-    onPreviewAttachment: (String, String, String) -> Unit,
-    onCloseFilePreview: () -> Unit,
-    onDownloadAttachment: (String) -> Unit,
+    fileActions: FileActions,
+    phone: PhoneChatControls? = null,
+    sessionId: String = "",
 ) {
-    var text by remember { mutableStateOf("") }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var filePreview by remember(sessionId) { mutableStateOf<RemoteFile?>(null) }
+    val onPreviewAttachment: (String, String, String) -> Unit = { area, path, name ->
+        filePreview = RemoteFile(if (area == "upload") FileArea.Upload else FileArea.Generated, path, name)
+    }
+    val onDownloadAttachment: (String) -> Unit = { fileActions.download(RemoteFile(FileArea.Upload, it)) }
+    val onDownloadMedia: (String) -> Unit = { fileActions.download(RemoteFile(FileArea.Generated, it)) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -204,9 +218,10 @@ fun ChatScreen(
     val focusManager = LocalFocusManager.current
     val bottomThresholdPx = with(density) { 48.dp.roundToPx() }
     val imeBottom = WindowInsets.ime.getBottom(density)
+    val navigationBottom = if (phone != null) WindowInsets.navigationBarsIgnoringVisibility.getBottom(density) else 0
     var chatBottomInWindow by remember { mutableIntStateOf(0) }
     val composerOffsetY = if (imeBottom > 0 && chatBottomInWindow > 0) {
-        minOf(0, view.height - imeBottom - chatBottomInWindow)
+        minOf(0, view.height - imeBottom - chatBottomInWindow + navigationBottom)
     } else 0
     var autoFollow by rememberSaveable { mutableStateOf(true) }
     var composerHeightPx by remember { mutableIntStateOf(0) }
@@ -214,11 +229,27 @@ fun ChatScreen(
     val showJumpToBottom by remember {
         derivedStateOf { !autoFollow && listState.canScrollForward }
     }
-    val historyItems = conversations.records("sessions", "items", "conversations")
-    val renderItems = remember(entries, streaming) { buildChatRenderItems(entries, streaming) }
-    var pendingHistory by remember { mutableStateOf<JsonRecord?>(null) }
-    var pendingDelete by remember { mutableStateOf<JsonRecord?>(null) }
-    var pendingDeleteAll by remember { mutableStateOf(false) }
+    val activeRunId = phone?.activeRunId.orEmpty()
+    val phoneLayout = phone != null
+    val liveAssistantId = if (phoneLayout) activeRunId.ifBlank {
+        entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.id.orEmpty()
+    } else entries.lastOrNull()?.id.orEmpty()
+    var expandedTurns by rememberSaveable(sessionId) { mutableStateOf(arrayListOf<String>()) }
+    var keepingProcessPosition by remember(sessionId) { mutableStateOf(false) }
+    val renderItems = remember(entries, streaming, phoneLayout, activeRunId, expandedTurns) {
+        buildChatRenderItems(entries, streaming, phoneLayout, activeRunId, expandedTurns.toSet())
+    }
+    val previousRender = remember(sessionId) { ChatRenderAnchor() }
+    SideEffect {
+        if (phoneLayout && !autoFollow && previousRender.items !== renderItems) {
+            val firstIndex = listState.firstVisibleItemIndex
+            val firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }?.key
+            foldedReadingAnchor(previousRender.items, renderItems, firstKey)?.let { listState.requestScrollToItem(it) }
+        }
+        previousRender.items = renderItems
+    }
+    var showModelSheet by rememberSaveable { mutableStateOf(false) }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showContextDetails by rememberSaveable { mutableStateOf(false) }
     val statusRoot = status as? JsonObject
     val runtimeContext = statusRoot.obj("runtime").obj("context")
@@ -236,6 +267,7 @@ fun ChatScreen(
 
     LaunchedEffect(isDragged) {
         if (isDragged) {
+            keepingProcessPosition = false
             snapshotFlow {
                 listState.isNearContentEnd(bottomThresholdPx)
             }.distinctUntilChanged().collect { nearBottom -> autoFollow = nearBottom }
@@ -243,8 +275,8 @@ fun ChatScreen(
     }
     LaunchedEffect(listState, bottomThresholdPx) {
         snapshotFlow {
-            listState.isNearContentEnd(bottomThresholdPx)
-        }.distinctUntilChanged().collect { nearBottom -> if (nearBottom) autoFollow = true }
+            !keepingProcessPosition && listState.isNearContentEnd(bottomThresholdPx)
+        }.distinctUntilChanged().collect { following -> if (following) autoFollow = true }
     }
     LaunchedEffect(renderItems.size, autoFollow, isDragged) {
         if (autoFollow && !isDragged && entries.isNotEmpty()) {
@@ -254,8 +286,9 @@ fun ChatScreen(
     }
     LaunchedEffect(renderItems.size) {
         withContext(Dispatchers.Default) {
-            renderItems.filterIsInstance<ChatRenderItem.AssistantMarkdown>()
-                .asSequence()
+            renderItems.asSequence()
+                .map { if (it is ChatRenderItem.AssistantStart) it.segment else it }
+                .filterIsInstance<ChatRenderItem.AssistantMarkdown>()
                 .filterNot { it.liveTail }
                 .forEach { warmMarkdownState(it.block) }
         }
@@ -280,80 +313,91 @@ fun ChatScreen(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            // Give the sheet a stable width. If it is allowed to wrap its (sometimes empty)
-            // history content, wide-screen layouts can measure a very narrow drawer and leave
-            // its edge visible even while DrawerValue is Closed.
-            ModalDrawerSheet(
-                modifier = Modifier.width(360.dp),
-                drawerShape = RectangleShape,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.history), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { scope.launch { drawer.close() } }) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
-                    IconButton(onClick = { pendingDeleteAll = true }, enabled = historyItems.isNotEmpty()) { Icon(Icons.Default.DeleteSweep, stringResource(R.string.delete_all_history)) }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (historyItems.isEmpty()) item { IllustratedEmptyState(stringResource(R.string.no_history)) }
-                    items(historyItems, key = { it.text("session_id", "id") }) { item ->
-                        HistoryConversationCard(item, onDelete = { pendingDelete = item }) { pendingHistory = item }
-                    }
-                }
-            }
-        },
-    ) {
+    val chatContent: @Composable () -> Unit = {
         Box(
             Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
                 chatBottomInWindow = coordinates.boundsInWindow().bottom.roundToInt()
             },
         ) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).height(48.dp)
+                if (phone != null) {
+                    PhoneChatHeader(
+                        controls = phone,
+                        effort = reasoningEffort.takeIf { phone.model.isNotBlank() }.orEmpty(),
+                        streaming = streaming,
+                        onModels = {
+                            focusManager.clearFocus(force = true)
+                            showModelSheet = true
+                            if (phone.available) phone.onLoadModels()
+                        },
+                        onNew = {
+                            focusManager.clearFocus(force = true)
+                            onNewConversation()
+                        },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                             .clip(MaterialTheme.shapes.small)
-                            .clickable { showContextDetails = true }
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
-                        verticalArrangement = Arrangement.SpaceEvenly,
+                            .clickable { focusManager.clearFocus(force = true); showContextDetails = true }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        val summary = when {
+                            contextCapacity <= 0L -> stringResource(R.string.phone_context_waiting, rounds)
+                            roundLimit <= 0L -> stringResource(R.string.phone_context_no_round_limit, rounds, contextPercent)
+                            else -> stringResource(R.string.chat_runtime_summary, rounds, roundLimit, contextPercent)
+                        }
                         Text(
-                            stringResource(R.string.chat_runtime_summary, rounds, roundLimit, contextPercent),
+                            summary,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                        ContextProgressBar(contextPercent)
+                        if (contextCapacity > 0L) ContextProgressBar(contextPercent, Modifier.width(72.dp))
                     }
-                    ReasoningEffortPicker(
-                        value = reasoningEffort,
-                        options = reasoningEffortOptions,
-                        enabled = !streaming && reasoningEffortAvailable && !reasoningEffortBusy,
-                        loading = reasoningEffortBusy,
-                        onValueChange = onReasoningEffortChange,
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).height(48.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { showContextDetails = true }
+                                .padding(horizontal = 4.dp, vertical = 3.dp),
+                            verticalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            Text(
+                                stringResource(R.string.chat_runtime_summary, rounds, roundLimit, contextPercent),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ContextProgressBar(contextPercent)
+                        }
+                        ReasoningEffortPicker(
+                            value = reasoningEffort,
+                            options = reasoningEffortOptions,
+                            enabled = !streaming && reasoningEffortAvailable && !reasoningEffortBusy,
+                            loading = reasoningEffortBusy,
+                            onValueChange = onReasoningEffortChange,
+                        )
+                        IconButton(onClick = { scope.launch { drawer.open() } }) {
+                            Icon(Icons.Default.History, stringResource(R.string.history))
+                        }
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                     )
-                    IconButton(onClick = { onLoadHistory(); scope.launch { drawer.open() } }) {
-                        Icon(Icons.Default.History, stringResource(R.string.history))
-                    }
                 }
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                )
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).pointerInput(focusManager) {
@@ -367,11 +411,17 @@ fun ChatScreen(
                             }
                         }
                     },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 92.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = 16.dp,
+                        top = if (phone != null) 8.dp else 16.dp,
+                        end = 16.dp,
+                        bottom = if (phone != null) with(density) { composerHeightPx.toDp() } + 12.dp else 92.dp,
+                    ),
                     verticalArrangement = Arrangement.Top,
                 ) {
                     if (entries.isEmpty()) item {
-                        IllustratedEmptyState(stringResource(R.string.chat_greeting))
+                        if (phone != null) PhoneChatGreeting()
+                        else IllustratedEmptyState(stringResource(R.string.chat_greeting))
                     }
                     items(
                         items = renderItems,
@@ -393,11 +443,51 @@ fun ChatScreen(
                                 onPreviewAttachment,
                                 onDownloadAttachment,
                             )
-                            is ChatRenderItem.AssistantMeta -> AssistantMetaSegment(item, streaming && item.entry.id == entries.lastOrNull()?.id, onCopied)
-                            is ChatRenderItem.AssistantMarkdown -> AssistantMarkdownSegment(item, onCopied)
-                            is ChatRenderItem.AssistantMedia -> AssistantMediaSegment(item, onLoadMedia, onDownloadMedia)
-                            is ChatRenderItem.AssistantPlaceholder -> AssistantPlaceholderSegment(item)
-                            is ChatRenderItem.AssistantFooter -> AssistantFooterSegment(item, onCopied)
+                            is ChatRenderItem.AssistantStart -> {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val expanded = item.processExpanded
+                                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                        if (expanded == null) {
+                                            PhoneBrandMark(32.dp, square = true)
+                                        } else {
+                                            val label = stringResource(
+                                                if (expanded) R.string.assistant_process_collapse else R.string.assistant_process_expand,
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    keepingProcessPosition = true
+                                                    autoFollow = false
+                                                    val id = item.segment.entryId
+                                                    expandedTurns = ArrayList(expandedTurns.filterNot { it == id }).apply {
+                                                        if (!expanded) add(id)
+                                                    }
+                                                },
+                                                modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+                                            ) {
+                                                PhoneBrandMark(32.dp, square = true, expanded = expanded)
+                                            }
+                                        }
+                                    }
+                                    Box(Modifier.weight(1f)) {
+                                        AssistantSegment(
+                                            item.segment, streaming && item.segment.entryId == liveAssistantId,
+                                            onCopied, onLoadMedia, onDownloadMedia,
+                                        )
+                                    }
+                                }
+                            }
+                            is ChatRenderItem.Assistant -> {
+                                if (phoneLayout) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Spacer(Modifier.width(48.dp))
+                                        Box(Modifier.weight(1f)) {
+                                            AssistantSegment(item, streaming && item.entryId == liveAssistantId, onCopied, onLoadMedia, onDownloadMedia)
+                                        }
+                                    }
+                                } else {
+                                    AssistantSegment(item, streaming && item.entryId == liveAssistantId, onCopied, onLoadMedia, onDownloadMedia)
+                                }
+                            }
                         }
                     }
                     item(key = "chat-end-anchor") { Spacer(Modifier.height(1.dp)) }
@@ -406,6 +496,7 @@ fun ChatScreen(
             if (showJumpToBottom) {
                 SmallFloatingActionButton(
                     onClick = {
+                        keepingProcessPosition = false
                         autoFollow = true
                         scope.launch { listState.animateScrollToItem(renderItems.size) }
                     },
@@ -419,18 +510,42 @@ fun ChatScreen(
                     Icon(Icons.Default.ArrowDownward, stringResource(R.string.jump_to_latest))
                 }
             }
+            val commandsAvailable = phone?.let { it.available && !it.busy } == true &&
+                !streaming && pendingAttachments.isEmpty() && !attachmentUploading
+            val hasUserTurn = entries.any { it.role == ChatRole.USER }
+            val canCommand: (ChatCommand) -> Boolean = { command ->
+                commandsAvailable && when (command) {
+                    ChatCommand.Clear -> entries.isNotEmpty()
+                    ChatCommand.Retry -> !chatClosed && hasUserTurn && entries.any { it.role == ChatRole.ASSISTANT }
+                    ChatCommand.Compress -> !chatClosed && hasUserTurn
+                    ChatCommand.New, ChatCommand.Save -> true
+                }
+            }
             ChatComposer(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .onSizeChanged { composerHeightPx = it.height }
-                    .offset { androidx.compose.ui.unit.IntOffset(0, composerOffsetY) },
-                text = text,
-                onTextChanged = { text = it },
+                    .offset { androidx.compose.ui.unit.IntOffset(0, composerOffsetY) }
+                    .then(if (phone != null) Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility) else Modifier),
+                draft = input,
+                onDraftChanged = { input = it },
                 streaming = streaming,
                 chatClosed = chatClosed,
-                onClearConversation = onClearConversation,
+                onClearConversation = { confirmClear = true },
                 onRetryLastResponse = { onRetryLastResponse(reasoningEffort) },
                 onCompressConversation = onCompressConversation,
                 onSaveAndNewConversation = onSaveAndNewConversation,
+                canCommand = canCommand,
+                onCommand = { command ->
+                    input = TextFieldValue()
+                    when (command) {
+                        ChatCommand.New -> onNewConversation()
+                        ChatCommand.Save -> onSaveAndNewConversation()
+                        ChatCommand.Clear -> confirmClear = true
+                        ChatCommand.Compress -> onCompressConversation()
+                        ChatCommand.Retry -> onRetryLastResponse(reasoningEffort)
+                    }
+                },
+                sendAvailable = phone?.let { it.available && !it.busy } ?: true,
                 attachments = pendingAttachments,
                 attachmentUploading = attachmentUploading,
                 guidanceSubmitting = guidanceSubmitting,
@@ -438,11 +553,48 @@ fun ChatScreen(
                 onAddAttachment = onAddAttachment,
                 onRemoveAttachment = onRemoveAttachment,
                 onStop = onStop,
+                onOpenReference = phone?.onOpenReference,
             ) {
-                val value = text.trim()
-                if (value.isNotEmpty() || pendingAttachments.isNotEmpty()) { onSend(value, reasoningEffort); text = "" }
+                val value = input.text.trim()
+                if (value.isNotEmpty() || pendingAttachments.isNotEmpty()) {
+                    onSend(value, reasoningEffort)
+                    input = TextFieldValue()
+                }
             }
         }
+    }
+
+    if (phone == null) {
+        HistoryDrawer(drawer, historyUi, historyActions, content = chatContent)
+    } else {
+        chatContent()
+        if (showModelSheet) {
+            PhoneModelSheet(
+                controls = phone,
+                effort = reasoningEffort,
+                efforts = if (phone.model.isNotBlank()) reasoningEffortOptions else emptyList(),
+                effortEnabled = phone.available && !streaming && reasoningEffortAvailable && !reasoningEffortBusy && !phone.busy,
+                onEffort = onReasoningEffortChange,
+                onDismiss = { showModelSheet = false },
+                modelEnabled = phone.available && !streaming && !phone.busy && !phone.modelsLoading,
+            )
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.clear_conversation)) },
+            text = { Text(stringResource(R.string.phone_clear_conversation_confirm)) },
+            confirmButton = {
+                TextButton(enabled = !streaming && phone?.busy != true, onClick = {
+                    confirmClear = false
+                    onClearConversation()
+                }) { Text(stringResource(R.string.clear_conversation)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 
     if (showContextDetails) {
@@ -461,60 +613,13 @@ fun ChatScreen(
             )
         }
     }
-    filePreview?.let { preview ->
-        FilePreviewDialog(
-            preview = preview,
-            downloading = filePreviewDownloading,
-            onDismiss = onCloseFilePreview,
-            onDownload = { onDownloadAttachment(preview.path) },
-        )
+    if (historyUi.available) filePreview?.let { file ->
+        FilePreviewDialog(file, fileActions, onDismiss = { filePreview = null })
     }
 
-    pendingHistory?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingHistory = null },
-            title = { Text(stringResource(R.string.switch_history_title)) },
-            text = { Text(stringResource(R.string.switch_history_message, item.text("title", "name").ifBlank { stringResource(R.string.untitled_conversation) })) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val id = item.text("session_id", "id")
-                    pendingHistory = null
-                    if (id.isNotBlank()) {
-                        onSelectConversation(id)
-                        scope.launch { drawer.close() }
-                    }
-                }) { Text(stringResource(R.string.confirm_switch)) }
-            },
-            dismissButton = { TextButton(onClick = { pendingHistory = null }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
-    pendingDelete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(R.string.delete_history_title)) },
-            text = { Text(stringResource(R.string.delete_history_message, item.text("title").ifBlank { stringResource(R.string.untitled_conversation) })) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val id = item.text("session_id", "id")
-                    pendingDelete = null
-                    if (id.isNotBlank()) onDeleteConversation(id)
-                }) { Text(stringResource(R.string.delete)) }
-            },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
-    if (pendingDeleteAll) {
-        AlertDialog(
-            onDismissRequest = { pendingDeleteAll = false },
-            title = { Text(stringResource(R.string.delete_all_history_title)) },
-            text = { Text(stringResource(R.string.delete_all_history_message)) },
-            confirmButton = {
-                TextButton(onClick = { pendingDeleteAll = false; onDeleteAllConversations() }) { Text(stringResource(R.string.delete_all)) }
-            },
-            dismissButton = { TextButton(onClick = { pendingDeleteAll = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
 }
+
+private class ChatRenderAnchor(var items: List<ChatRenderItem> = emptyList())
 
 private fun LazyListState.isNearContentEnd(thresholdPx: Int): Boolean {
     val info = layoutInfo
@@ -528,43 +633,6 @@ private fun LazyListState.isNearContentEnd(thresholdPx: Int): Boolean {
 private suspend fun LazyListState.followLatestContent(endAnchorIndex: Int) {
     if (endAnchorIndex < 0) return
     scrollToItem(endAnchorIndex)
-}
-
-@Composable
-private fun HistoryConversationCard(item: JsonRecord, onDelete: () -> Unit, onClick: () -> Unit) {
-    val title = item.text("title", "name", "summary_title").ifBlank { stringResource(R.string.untitled_conversation) }
-    val summary = item.text("summary", "preview", "last_message", "description").ifBlank { stringResource(R.string.no_summary) }
-    val savedAt = formatHistoryDate(item.text("updated_at", "saved_at", "closed_at", "created_at"))
-    val rounds = item.number("rounds", "session_total_rounds", "total_rounds")?.toLong() ?: 0L
-    Card(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.DeleteOutline, stringResource(R.string.delete_history)) }
-            }
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.history_rounds, rounds), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (savedAt.isNotBlank()) Text(savedAt, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-private fun formatHistoryDate(value: String): String {
-    if (value.isBlank()) return ""
-    val instant = value.toDoubleOrNull()?.let { number ->
-        if (number > 10_000_000_000.0) Instant.ofEpochMilli(number.toLong()) else Instant.ofEpochSecond(number.toLong())
-    } ?: runCatching { Instant.parse(value) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
-    return instant?.let { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault()).format(it) }
-        ?: value.take(19).replace('T', ' ')
 }
 
 @Composable
@@ -845,23 +913,28 @@ private fun UserBubble(
             onCopied()
         }
     }
-    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.End) {
+    val phone = LocalPhoneDesign.current
+    val width = if (phone && entry.attachments.isEmpty()) {
+        Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp.dp - 32.dp) * .86f)
+    } else Modifier.fillMaxWidth(.86f)
+    val foreground = if (phone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
+    Row(Modifier.fillMaxWidth().padding(bottom = if (phone) 16.dp else 10.dp), horizontalArrangement = Arrangement.End) {
         Surface(
-            modifier = Modifier.fillMaxWidth(.86f).combinedClickable(onClick = {}, onLongClick = copyMessage),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = width.combinedClickable(onClick = {}, onLongClick = copyMessage),
+            shape = if (phone) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else MaterialTheme.shapes.extraLarge,
+            color = if (phone) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = if (phone) 14.dp else 16.dp, vertical = if (phone) 10.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (entry.text.isNotBlank()) Text(
                     entry.text,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.5.sp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = if (phone) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.5.sp),
+                    color = foreground,
                     softWrap = true,
                 )
                 entry.attachments.forEach { attachment ->
                     ChatAttachmentContent(
                         attachment = attachment,
-                        foregroundColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        foregroundColor = foreground,
                         onLoadAttachment = onLoadAttachment,
                         onPreviewAttachment = onPreviewAttachment,
                         onDownloadAttachment = onDownloadAttachment,
@@ -1031,14 +1104,32 @@ private val CHAT_ATTACHMENT_AUDIO_EXTENSIONS = setOf("mp3", "wav", "m4a", "aac",
 private val CHAT_ATTACHMENT_VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv", "mov", "m4v", "avi", "3gp")
 
 @Composable
+private fun AssistantSegment(
+    item: ChatRenderItem.Assistant,
+    streaming: Boolean,
+    onCopied: () -> Unit,
+    onLoadMedia: (String, String) -> Unit,
+    onDownloadMedia: (String) -> Unit,
+) {
+    when (item) {
+        is ChatRenderItem.AssistantMeta -> AssistantMetaSegment(item, streaming, onCopied)
+        is ChatRenderItem.AssistantMarkdown -> AssistantMarkdownSegment(item, onCopied)
+        is ChatRenderItem.AssistantMedia -> AssistantMediaSegment(item, onLoadMedia, onDownloadMedia)
+        is ChatRenderItem.AssistantPlaceholder -> AssistantPlaceholderSegment(item)
+        is ChatRenderItem.AssistantFooter -> AssistantFooterSegment(item, onCopied)
+    }
+}
+
+@Composable
 private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: Boolean, onCopied: () -> Unit) {
     val entry = item.entry
-    var reasoningExpanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var reasoningExpanded by rememberSaveable(item.key) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    val copyReply = remember(entry.text, onCopied) {
+    val reply = if (LocalPhoneDesign.current) entry.assistantFinal?.text ?: entry.text else entry.text
+    val copyReply = remember(reply, onCopied) {
         {
-            if (entry.text.isNotBlank()) {
-                clipboard.setText(AnnotatedString(entry.text))
+            if (reply.isNotBlank()) {
+                clipboard.setText(AnnotatedString(reply))
                 onCopied()
             }
         }
@@ -1048,20 +1139,21 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
     AssistantSegmentSurface(item.first, item.last, copyReply) {
         Column(
             Modifier.padding(
-                start = 14.dp,
-                end = 14.dp,
+                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 2.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (entry.reasoning.isNotBlank()) {
+            if (item.reasoning.isNotBlank()) {
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
                     Column(Modifier.fillMaxWidth().animateContentSize()) {
                         Row(
                             Modifier.fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
                                 .clickable { reasoningExpanded = !reasoningExpanded }
+                                .then(if (LocalPhoneDesign.current) Modifier.heightIn(min = 48.dp) else Modifier)
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1079,7 +1171,7 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
                         }
                         if (reasoningExpanded) {
                             Text(
-                                entry.reasoning,
+                                item.reasoning,
                                 modifier = Modifier.fillMaxWidth()
                                     .heightIn(max = maxReasoningContentHeight)
                                     .verticalScroll(rememberScrollState())
@@ -1091,7 +1183,7 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
                     }
                 }
             }
-            entry.tools.forEach { ToolCallCard(it) }
+            item.tools.forEach { ToolCallCard(it) }
             if (item.dividerAfter) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
@@ -1111,8 +1203,8 @@ private fun AssistantMarkdownSegment(item: ChatRenderItem.AssistantMarkdown, onC
     AssistantSegmentSurface(item.first, item.last, copyReply) {
         Box(
             Modifier.padding(
-                start = 14.dp,
-                end = 14.dp,
+                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 2.dp,
             ),
@@ -1140,8 +1232,8 @@ private fun AssistantMediaSegment(
     AssistantSegmentSurface(item.first, item.last, onLongCopy = {}) {
         Column(
             Modifier.padding(
-                start = 14.dp,
-                end = 14.dp,
+                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 6.dp,
             ),
@@ -1162,8 +1254,8 @@ private fun AssistantPlaceholderSegment(item: ChatRenderItem.AssistantPlaceholde
     AssistantSegmentSurface(item.first, item.last, onLongCopy = {}) {
         Row(
             Modifier.padding(
-                start = 14.dp,
-                end = 14.dp,
+                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 2.dp,
             ),
@@ -1175,56 +1267,64 @@ private fun AssistantPlaceholderSegment(item: ChatRenderItem.AssistantPlaceholde
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssistantFooterSegment(item: ChatRenderItem.AssistantFooter, onCopied: () -> Unit) {
     val entry = item.entry
+    val phone = LocalPhoneDesign.current
+    val reply = if (phone) entry.assistantFinal?.text ?: entry.text else entry.text
     var copied by rememberSaveable(entry.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val copyReply = {
-        if (entry.text.isNotBlank()) {
-            clipboard.setText(AnnotatedString(entry.text))
+        if (reply.isNotBlank()) {
+            clipboard.setText(AnnotatedString(reply))
             copied = true
             onCopied()
         }
     }
+    val copyScale by animateFloatAsState(
+        if (phone && copied) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "copy feedback",
+    )
     LaunchedEffect(copied) {
         if (copied) {
-            delay(1_500)
+            delay(if (phone) 2_500 else 1_500)
             copied = false
         }
     }
     AssistantSegmentSurface(item.first, item.last, copyReply) {
         Column(
             Modifier.padding(
-                start = 14.dp,
+                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
                 end = 10.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = 8.dp,
             ),
         ) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (!phone) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                entry.usage?.let { usage ->
-                    Text(stringResource(R.string.usage_tokens, usage.totalTokens), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        stringResource(R.string.usage_cache, String.format(Locale.US, "%.1f%%", usage.cacheHitRate * 100.0)),
-                        modifier = Modifier.padding(start = 10.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(R.string.usage_elapsed, formatElapsed(usage.elapsedMs)),
-                        modifier = Modifier.padding(start = 10.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val stats: @Composable () -> Unit = {
+                    entry.usage?.let { usage ->
+                        listOf(
+                            stringResource(R.string.usage_tokens, usage.totalTokens),
+                            stringResource(R.string.usage_cache, String.format(Locale.US, "%.1f%%", usage.cacheHitRate * 100.0)),
+                            stringResource(R.string.usage_elapsed, formatElapsed(usage.elapsedMs)),
+                        ).forEach { label ->
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = copyReply, modifier = Modifier.size(40.dp)) {
+                if (phone) {
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) { stats() }
+                } else {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) { stats() }
+                }
+                IconButton(onClick = copyReply, enabled = reply.isNotBlank(), modifier = Modifier.size(if (phone) 48.dp else 40.dp)) {
                     Icon(
                         if (copied) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
                         stringResource(if (copied) R.string.feedback_copied else R.string.copy_reply),
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(17.dp).graphicsLayer { scaleX = copyScale; scaleY = copyScale },
                     )
                 }
             }
@@ -1239,6 +1339,14 @@ private fun AssistantSegmentSurface(
     onLongCopy: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    if (LocalPhoneDesign.current) {
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(bottom = if (last) 14.dp else 0.dp)
+                .combinedClickable(onClick = {}, onLongClick = onLongCopy),
+        ) { content() }
+        return
+    }
     val shape = RoundedCornerShape(
         topStart = if (first) 28.dp else 0.dp,
         topEnd = if (first) 28.dp else 0.dp,
@@ -1286,6 +1394,7 @@ private fun ToolCallCard(tool: ToolCallUi) {
                 modifier = Modifier.fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
                     .clickable { expanded = !expanded }
+                    .then(if (LocalPhoneDesign.current) Modifier.heightIn(min = 48.dp) else Modifier)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1379,14 +1488,17 @@ private fun ReasoningEffortPicker(
 @Composable
 private fun ChatComposer(
     modifier: Modifier = Modifier,
-    text: String,
-    onTextChanged: (String) -> Unit,
+    draft: TextFieldValue,
+    onDraftChanged: (TextFieldValue) -> Unit,
     streaming: Boolean,
     chatClosed: Boolean,
     onClearConversation: () -> Unit,
     onRetryLastResponse: () -> Unit,
     onCompressConversation: () -> Unit,
     onSaveAndNewConversation: () -> Unit,
+    canCommand: (ChatCommand) -> Boolean,
+    onCommand: (ChatCommand) -> Unit,
+    sendAvailable: Boolean,
     attachments: List<ChatAttachmentUi>,
     attachmentUploading: Boolean,
     guidanceSubmitting: Boolean,
@@ -1394,8 +1506,11 @@ private fun ChatComposer(
     onAddAttachment: (Uri) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onStop: () -> Unit,
+    onOpenReference: (() -> Unit)?,
     onSend: () -> Unit,
 ) {
+    val phone = onOpenReference != null
+    var focused by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var attachmentMenuExpanded by remember { mutableStateOf(false) }
     var pendingCameraUri by rememberSaveable { mutableStateOf("") }
@@ -1417,12 +1532,28 @@ private fun ChatComposer(
         pendingCameraUri = ""
         if (saved && value.isNotBlank()) onAddAttachment(Uri.parse(value))
     }
+    val text = draft.text
     val hasInput = text.isNotBlank() || attachments.isNotEmpty()
     LaunchedEffect(text) {
         inputScrollState.scrollTo(inputScrollState.maxValue)
     }
+    val matches = if (phone) ChatCommand.matches(text) else emptyList()
+    val exact = if (phone) ChatCommand.exact(text) else null
+    val canSend = sendAvailable && !attachmentUploading && !guidanceSubmitting && !chatStopping &&
+        when {
+            exact != null -> canCommand(exact)
+            matches.isNotEmpty() -> false
+            else -> hasInput && !chatClosed
+        }
+    fun runCommand(command: ChatCommand) {
+        if (!canCommand(command)) return
+        onCommand(command)
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
     fun submit() {
-        if (hasInput && !attachmentUploading && !guidanceSubmitting && !chatStopping && !chatClosed) {
+        if (!canSend) return
+        if (exact != null) runCommand(exact) else {
             onSend()
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
@@ -1465,114 +1596,201 @@ private fun ChatComposer(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f)
-                    .heightIn(min = 56.dp, max = 280.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box {
-                    IconButton(onClick = { attachmentMenuExpanded = true }, enabled = !attachmentUploading) {
-                        if (attachmentUploading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.AttachFile, stringResource(R.string.add_attachment))
-                    }
-                    DropdownMenu(expanded = attachmentMenuExpanded, onDismissRequest = { attachmentMenuExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.take_photo)) },
-                            leadingIcon = { Icon(Icons.Default.CameraAlt, null) },
-                            onClick = {
-                                attachmentMenuExpanded = false
-                                val uri = createCameraImageUri(context)
-                                pendingCameraUri = uri.toString()
-                                cameraPicker.launch(uri)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.choose_gallery)) },
-                            leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
-                            onClick = {
-                                attachmentMenuExpanded = false
-                                galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.choose_file)) },
-                            leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
-                            onClick = {
-                                attachmentMenuExpanded = false
-                                filePicker.launch(arrayOf("*/*"))
-                            },
-                        )
-                    }
-                }
-                BasicTextField(
-                    value = text,
-                    onValueChange = onTextChanged,
-                    modifier = Modifier.weight(1f)
-                        .heightIn(min = 56.dp, max = 280.dp)
-                        .verticalScroll(inputScrollState),
-                    singleLine = false,
-                    minLines = 1,
-                    maxLines = Int.MAX_VALUE,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { inner ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 12.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (text.isBlank()) Text(stringResource(R.string.chat_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            inner()
+        val attachmentChoices: @Composable () -> Unit = {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.take_photo)) },
+                leadingIcon = { Icon(Icons.Default.CameraAlt, null) },
+                onClick = {
+                    attachmentMenuExpanded = false
+                    val uri = createCameraImageUri(context)
+                    pendingCameraUri = uri.toString()
+                    cameraPicker.launch(uri)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.choose_gallery)) },
+                leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
+                onClick = {
+                    attachmentMenuExpanded = false
+                    galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.choose_file)) },
+                leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                onClick = {
+                    attachmentMenuExpanded = false
+                    filePicker.launch(arrayOf("*/*"))
+                },
+            )
+        }
+        val attachmentButton: @Composable () -> Unit = {
+            Box {
+                IconButton(
+                    onClick = {
+                        if (phone) {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
                         }
+                        attachmentMenuExpanded = true
                     },
-                )
-                if (streaming) {
-                    IconButton(
-                        onClick = {
-                            if (hasInput && !attachmentUploading && !guidanceSubmitting && !chatStopping) {
-                                onSend()
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                            }
-                        },
-                        enabled = hasInput && !attachmentUploading && !guidanceSubmitting && !chatStopping,
+                    enabled = !attachmentUploading && (!phone || !chatClosed),
+                    colors = if (phone) IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    else IconButtonDefaults.iconButtonColors(),
+                ) {
+                    if (attachmentUploading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(if (phone) Icons.Default.Add else Icons.Default.AttachFile, stringResource(R.string.add_attachment))
+                }
+                if (!phone) DropdownMenu(expanded = attachmentMenuExpanded, onDismissRequest = { attachmentMenuExpanded = false }) {
+                    attachmentChoices()
+                }
+            }
+        }
+        val input: @Composable (Modifier) -> Unit = { fieldModifier ->
+            val hint = stringResource(if (phone && streaming) R.string.phone_guidance_hint else R.string.chat_hint)
+            BasicTextField(
+                value = draft,
+                onValueChange = onDraftChanged,
+                enabled = !phone || !chatClosed || sendAvailable,
+                modifier = fieldModifier
+                    .heightIn(min = if (phone) 42.dp else 56.dp, max = if (phone) 144.dp else 280.dp)
+                    .verticalScroll(inputScrollState)
+                    .onFocusChanged { focused = it.hasFocus }
+                    .semantics { contentDescription = hint },
+                singleLine = false,
+                minLines = 1,
+                maxLines = Int.MAX_VALUE,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { inner ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (phone) 42.dp else 56.dp)
+                            .padding(vertical = if (phone) 8.dp else 12.dp),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send_guidance), tint = MaterialTheme.colorScheme.tertiary)
+                        if (text.isBlank()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        inner()
                     }
-                } else {
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.quick_actions)) }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.clear_conversation)) }, onClick = { menuExpanded = false; onClearConversation() })
+                },
+            )
+        }
+        if (phone) {
+            val colors = MaterialTheme.colorScheme
+            val shape = RoundedCornerShape(24.dp)
+            val showSend = !streaming || hasInput || guidanceSubmitting
+            if (focused && matches.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    color = colors.surfaceContainerHigh, shape = MaterialTheme.shapes.large,
+                ) {
+                    Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                        matches.forEach { command ->
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.regenerate_response)) },
-                                onClick = { menuExpanded = false; onRetryLastResponse() },
-                                enabled = !chatClosed,
+                                text = {
+                                    Column {
+                                        Text("${command.token}  ${stringResource(command.label)}", style = MaterialTheme.typography.titleSmall)
+                                        Text(stringResource(command.detail), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                },
+                                enabled = canCommand(command),
+                                onClick = { runCommand(command) },
                             )
-                            DropdownMenuItem(text = { Text(stringResource(R.string.compress_context)) }, onClick = { menuExpanded = false; onCompressConversation() })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.save_and_new)) }, onClick = { menuExpanded = false; onSaveAndNewConversation() })
                         }
                     }
                 }
             }
-            IconButton(
-                onClick = if (streaming) onStop else ::submit,
-                enabled = if (streaming) !chatStopping else !chatClosed && !attachmentUploading && hasInput,
-                modifier = Modifier.padding(start = 8.dp).background(
-                    if (streaming) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
-                    MaterialTheme.shapes.medium,
-                ),
+            Column(
+                Modifier.fillMaxWidth()
+                    .shadow(if (focused) 6.dp else 2.dp, shape)
+                    .background(if (focused) colors.surfaceContainerHigh else colors.surfaceContainer, shape)
+                    .then(if (focused) Modifier.border(1.dp, colors.primary.copy(alpha = .17f), shape) else Modifier)
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
-                if (streaming && chatStopping) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onErrorContainer)
-                } else {
-                    Icon(
-                        if (streaming) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                        stringResource(if (streaming) R.string.stop_generation else R.string.send),
-                        tint = if (streaming) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
-                    )
+                input(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    attachmentButton()
+                    TextButton(onClick = {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        onOpenReference?.invoke()
+                    }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.phone_reference), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (streaming) {
+                        FilledIconButton(
+                            onClick = onStop,
+                            enabled = !chatStopping,
+                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
+                        ) {
+                            if (chatStopping) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onErrorContainer)
+                            else Icon(Icons.Default.Stop, stringResource(R.string.stop_generation), Modifier.size(20.dp))
+                        }
+                    }
+                    if (streaming && showSend) Spacer(Modifier.width(4.dp))
+                    if (showSend) {
+                        FilledIconButton(onClick = ::submit, enabled = canSend, modifier = Modifier.size(48.dp)) {
+                            if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.ArrowUpward, stringResource(if (streaming) R.string.send_guidance else R.string.send))
+                        }
+                    }
+                }
+            }
+            if (attachmentMenuExpanded) {
+                DetailBottomSheet(stringResource(R.string.add_attachment), onDismissRequest = { attachmentMenuExpanded = false }) {
+                    attachmentChoices()
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).heightIn(min = 56.dp, max = 280.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    attachmentButton()
+                    input(Modifier.weight(1f))
+                    if (streaming) {
+                        IconButton(onClick = ::submit, enabled = canSend) {
+                            if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send_guidance), tint = MaterialTheme.colorScheme.tertiary)
+                        }
+                    } else {
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.quick_actions)) }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.clear_conversation)) }, onClick = { menuExpanded = false; onClearConversation() })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.regenerate_response)) },
+                                    onClick = { menuExpanded = false; onRetryLastResponse() },
+                                    enabled = !chatClosed,
+                                )
+                                DropdownMenuItem(text = { Text(stringResource(R.string.compress_context)) }, onClick = { menuExpanded = false; onCompressConversation() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.save_and_new)) }, onClick = { menuExpanded = false; onSaveAndNewConversation() })
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = if (streaming) onStop else ::submit,
+                    enabled = if (streaming) !chatStopping else canSend,
+                    modifier = Modifier.padding(start = 8.dp).background(
+                        if (streaming) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
+                        MaterialTheme.shapes.medium,
+                    ),
+                ) {
+                    if (streaming && chatStopping) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onErrorContainer)
+                    } else {
+                        Icon(
+                            if (streaming) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                            stringResource(if (streaming) R.string.stop_generation else R.string.send),
+                            tint = if (streaming) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
                 }
             }
         }

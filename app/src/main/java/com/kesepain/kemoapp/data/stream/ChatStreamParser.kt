@@ -71,17 +71,34 @@ data class ChatEntry(
     val media: List<ChatMediaUi> = emptyList(),
     val guidanceStatus: GuidanceStatus? = null,
     val startedAtMs: Long = 0,
+    val assistantParts: List<AssistantPart> = emptyList(),
+    val assistantFinal: AssistantFinal? = null,
 )
 
 sealed interface StreamEvent {
-    data class Reasoning(val text: String) : StreamEvent
-    data class Text(val text: String) : StreamEvent
+    data class Reasoning(
+        val text: String,
+        val itemId: String = "",
+        val responseId: String = "",
+        val requestId: String = "",
+    ) : StreamEvent
+    data class Text(
+        val text: String,
+        val itemId: String = "",
+        val responseId: String = "",
+        val requestId: String = "",
+    ) : StreamEvent
     data class ToolStart(val call: ToolCallUi) : StreamEvent
     data class ToolEnd(val callId: String, val status: ToolStatus, val resultPreview: String, val elapsedMs: Long = 0) : StreamEvent
     data class Media(val value: ChatMediaUi) : StreamEvent
     data class Usage(val value: ChatUsageUi) : StreamEvent
     data class Error(val message: String) : StreamEvent
-    data class Done(val value: ChatUsageUi?) : StreamEvent
+    data class Done(
+        val value: ChatUsageUi?,
+        val status: String = "",
+        val finalText: String = "",
+        val finalItemIds: Set<String> = emptySet(),
+    ) : StreamEvent
 }
 
 class ChatStreamParser {
@@ -97,16 +114,50 @@ class ChatStreamParser {
         val nested = root["data"] as? JsonObject
         val eventRoot = nested ?: root
         return when (root.text("type", "event").ifBlank { eventRoot.text("type", "event") }) {
-            "reasoning_delta", "reasoning" -> eventRoot.deltaText()?.let(StreamEvent::Reasoning)
-            "text_delta", "message_delta", "content_delta", "text" -> eventRoot.deltaText()?.let(StreamEvent::Text)
+            "reasoning_delta", "reasoning" -> eventRoot.deltaText()?.let {
+                StreamEvent.Reasoning(it, eventRoot.text("item_id"), eventRoot.text("response_id"), eventRoot.text("request_id"))
+            }
+            "text_delta", "message_delta", "content_delta", "text" -> eventRoot.deltaText()?.let {
+                StreamEvent.Text(it, eventRoot.text("item_id"), eventRoot.text("response_id"), eventRoot.text("request_id"))
+            }
             "tool_call_start" -> parseToolStart(eventRoot)
             "tool_call_result", "tool_call_end" -> parseToolEnd(eventRoot)
             "media_output" -> parseMedia(eventRoot)
             "usage" -> eventRoot.usageUi()?.let(StreamEvent::Usage)
-            "error" -> StreamEvent.Error(eventRoot.errorText().ifBlank { "Response stream failed" })
-            "done", "completed" -> StreamEvent.Done(eventRoot.usageUi(includeElapsed = true))
+            "error" -> parseError(eventRoot, root)
+            "done", "completed" -> parseDone(eventRoot, root)
             else -> null
         }
+    }
+
+    private fun parseError(event: JsonObject, root: JsonObject): StreamEvent.Error? {
+        val metadata = (event["metadata"] ?: root["metadata"]) as? JsonObject
+        val retryable = (metadata?.get("retryable") as? JsonPrimitive)?.booleanOrNull == true
+        val committed = (metadata?.get("committed") as? JsonPrimitive)?.booleanOrNull
+        if (retryable && committed == false) return null
+        return StreamEvent.Error(event.errorText().ifBlank { "Response stream failed" })
+    }
+
+    private fun parseDone(event: JsonObject, root: JsonObject): StreamEvent.Done {
+        val metadata = (event["metadata"] ?: root["metadata"]) as? JsonObject
+        val status = if ((metadata?.get("cancelled") as? JsonPrimitive)?.booleanOrNull == true) {
+            "cancelled"
+        } else {
+            metadata?.text("status").orEmpty().ifBlank { event.text("status") }.ifBlank { root.text("status") }
+                .trim().lowercase()
+        }
+        val committed = (metadata?.get("committed") as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+        val ids = (metadata?.get("final_item_ids") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.contentOrNull?.takeIf(String::isNotBlank) }
+            .toSet()
+        return StreamEvent.Done(
+            value = event.usageUi(includeElapsed = true),
+            status = status,
+            finalText = if (status == "completed" && committed && ids.isNotEmpty()) {
+                (metadata?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
+            } else "",
+            finalItemIds = ids,
+        )
     }
 
     private fun parseToolStart(root: JsonObject): StreamEvent.ToolStart {
