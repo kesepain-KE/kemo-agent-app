@@ -21,11 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +44,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.remember
@@ -55,10 +52,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.local.AccountConfig
 import com.kesepain.kemoapp.data.local.AccountTransferCodec
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
 import com.kesepain.kemoapp.ui.components.StatusChip
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 
 @Composable
 fun ProfileScreen(
@@ -80,7 +79,7 @@ fun ProfileScreen(
     onCheckConnection: () -> Unit,
     footer: LazyListScope.() -> Unit = {},
 ) {
-    val phone = LocalPhoneDesign.current
+    val phone = LocalKemoDesign.current
     val accountTransferBusy = accountImportBusy || accountExportBusy
     val current = accounts.firstOrNull { it.id == currentId }
     var actionAccountId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -135,7 +134,7 @@ fun ProfileScreen(
                     }
                     if (current != null) IconButton(onClick = onCheckConnection, enabled = !checkingConnection) {
                         if (checkingConnection) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Refresh, stringResource(R.string.connection_check))
+                        else KemoIcon(KemoGlyph.Refresh, stringResource(R.string.connection_check))
                     }
                 }
             }
@@ -150,7 +149,7 @@ fun ProfileScreen(
             }
         }
 
-        item { SectionHeader(stringResource(R.string.account)) }
+        item { SectionHeader(stringResource(R.string.account), glyph = KemoGlyph.Account) }
         items(accounts, key = { it.id }) { account ->
             Card(
                 modifier = Modifier.fillMaxWidth().combinedClickable(
@@ -178,7 +177,7 @@ fun ProfileScreen(
                     }
                     if (account.id != currentId) TextButton(onClick = { onSwitch(account.id) }) { Text(stringResource(R.string.switch_account)) }
                     if (phone) IconButton(onClick = { actionAccountId = account.id }) {
-                        Icon(Icons.Default.MoreVert, stringResource(R.string.phone_account_actions, account.label))
+                        KemoIcon(KemoGlyph.More, stringResource(R.string.phone_account_actions, account.label))
                     }
                 }
             }
@@ -219,6 +218,7 @@ fun ProfileScreen(
                         enabled = !accountTransferBusy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        KemoIcon(KemoGlyph.Rename, null, Modifier.padding(end = 6.dp).size(18.dp), enabled = !accountTransferBusy)
                         Text(stringResource(R.string.edit_account))
                     }
                     TextButton(
@@ -238,6 +238,7 @@ fun ProfileScreen(
                         enabled = !accountTransferBusy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        KemoIcon(KemoGlyph.Delete, null, Modifier.padding(end = 6.dp).size(18.dp), enabled = !accountTransferBusy)
                         Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -389,12 +390,15 @@ private fun ImportAccountPasswordDialog(
 }
 
 @Composable
-private fun UserAvatar(bytes: ByteArray?, username: String) {
+internal fun UserAvatar(bytes: ByteArray?, username: String, size: Dp = 56.dp, describe: Boolean = true) {
     val bitmap = remember(bytes?.contentHashCode()) {
         bytes?.let { value -> runCatching { BitmapFactory.decodeByteArray(value, 0, value.size)?.asImageBitmap() }.getOrNull() }
     }
-    Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap, stringResource(R.string.user_avatar), Modifier.fillMaxSize())
-        else Text(username.take(1).uppercase().ifBlank { "K" }, style = MaterialTheme.typography.headlineMedium)
+    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        if (bitmap != null) Image(bitmap, if (describe) stringResource(R.string.user_avatar) else null, Modifier.fillMaxSize())
+        else Text(
+            username.take(1).uppercase().ifBlank { "K" },
+            style = if (size >= 56.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleSmall,
+        )
     }
 }

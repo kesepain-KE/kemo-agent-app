@@ -5,12 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,6 +24,8 @@ import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.repo.FileChange
 import com.kesepain.kemoapp.data.repo.FilePreviewPayload
 import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 
 internal data class FileActions(
     val pendingKeys: Set<String>,
@@ -37,7 +36,7 @@ internal data class FileActions(
 )
 
 @Composable
-internal fun FileActionsMenu(file: RemoteFile, actions: FileActions, online: Boolean) {
+internal fun FileActionsMenu(file: RemoteFile, actions: FileActions, online: Boolean, readOnly: Boolean = false) {
     val context = LocalContext.current
     var menu by remember(file) { mutableStateOf(false) }
     var operation by remember(file) { mutableStateOf<FileChange?>(null) }
@@ -45,28 +44,34 @@ internal fun FileActionsMenu(file: RemoteFile, actions: FileActions, online: Boo
     val busy = "file:${file.key}" in actions.pendingKeys || "download:${file.key}" in actions.pendingKeys
     Box {
         IconButton(onClick = { menu = true }, enabled = !busy) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.file_actions, file.name))
+            KemoIcon(KemoGlyph.More, stringResource(R.string.file_actions, file.name), enabled = !busy)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.file_copy_relative_path)) },
+                leadingIcon = { KemoIcon(KemoGlyph.Copy, null, enabled = file.workspacePath.isNotBlank()) },
                 enabled = file.workspacePath.isNotBlank(),
                 onClick = {
                     menu = false
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(file.name, file.workspacePath))
-                    actions.copied()
+                    copyWorkspacePath(context, file.name, file.workspacePath, actions.copied)
                 },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.download)) },
+                leadingIcon = { KemoIcon(KemoGlyph.Download, null, enabled = online) },
                 enabled = online,
                 onClick = { menu = false; actions.download(file) },
             )
-            if (file.area.writable) {
+            if (file.area.writable && !readOnly) {
                 for (change in FileChange.entries) {
+                    val glyph = when (change) {
+                        FileChange.Copy -> KemoGlyph.Copy
+                        FileChange.Rename -> KemoGlyph.Rename
+                        FileChange.Trash -> KemoGlyph.Delete
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(change.label())) },
+                        leadingIcon = { KemoIcon(glyph, null, enabled = online) },
                         enabled = online,
                         onClick = {
                             menu = false
@@ -109,6 +114,12 @@ internal fun FileActionsMenu(file: RemoteFile, actions: FileActions, online: Boo
             },
         )
     }
+}
+
+internal fun copyWorkspacePath(context: Context, label: String, path: String, onCopied: () -> Unit) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, path))
+    onCopied()
 }
 
 private fun FileChange.label(): Int = when (this) {

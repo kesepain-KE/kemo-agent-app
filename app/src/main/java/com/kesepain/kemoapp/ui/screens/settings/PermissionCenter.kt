@@ -20,11 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.InstallMobile
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -50,11 +47,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
+import com.kesepain.kemoapp.ui.components.SectionHeader
 
 private enum class PermissionLevel { Granted, Required, Review }
 
 private data class PermissionEntry(
-    val icon: ImageVector,
+    val icon: @Composable () -> Unit,
     val title: Int,
     val summary: Int,
     val level: PermissionLevel,
@@ -100,9 +100,11 @@ internal fun PermissionCenterCard() {
             .onFailure { openAppDetails(context) { fallback -> settingsLauncher.launch(fallback) } }
     }
 
+    val iconSize = Modifier.size(24.dp)
+    val iconColor = MaterialTheme.colorScheme.primary
     val entries = listOf(
         PermissionEntry(
-            icon = Icons.Outlined.Notifications,
+            icon = { KemoIcon(KemoGlyph.Notifications, null, iconSize) },
             title = R.string.permission_notifications_title,
             summary = R.string.permission_notifications_summary,
             level = if (notificationGranted) PermissionLevel.Granted else PermissionLevel.Required,
@@ -120,7 +122,7 @@ internal fun PermissionCenterCard() {
             secondaryAction = { launch(notificationSettingsIntent(context)) },
         ),
         PermissionEntry(
-            icon = Icons.Outlined.BatteryChargingFull,
+            icon = { Icon(Icons.Outlined.BatteryChargingFull, null, iconSize, tint = iconColor) },
             title = R.string.permission_background_title,
             summary = R.string.permission_background_summary,
             level = if (batteryGranted) PermissionLevel.Granted else PermissionLevel.Required,
@@ -132,7 +134,7 @@ internal fun PermissionCenterCard() {
             secondaryAction = { launch(batterySettingsIntent(context)) },
         ),
         PermissionEntry(
-            icon = Icons.Outlined.Android,
+            icon = { Icon(Icons.Outlined.Android, null, iconSize, tint = iconColor) },
             title = R.string.permission_autostart_title,
             summary = if (isOplus) R.string.permission_autostart_summary_coloros else R.string.permission_autostart_summary_android,
             level = PermissionLevel.Review,
@@ -140,7 +142,7 @@ internal fun PermissionCenterCard() {
             action = { openAppDetails(context) { intent -> settingsLauncher.launch(intent) } },
         ),
         PermissionEntry(
-            icon = Icons.Outlined.InstallMobile,
+            icon = { Icon(Icons.Outlined.InstallMobile, null, iconSize, tint = iconColor) },
             title = R.string.permission_install_title,
             summary = R.string.permission_install_summary,
             level = if (installGranted) PermissionLevel.Granted else PermissionLevel.Review,
@@ -150,7 +152,7 @@ internal fun PermissionCenterCard() {
             },
         ),
         PermissionEntry(
-            icon = Icons.Outlined.Alarm,
+            icon = { KemoIcon(KemoGlyph.Device, null, iconSize) },
             title = R.string.permission_device_title,
             summary = R.string.permission_device_summary,
             level = if (deviceActionsAvailable) PermissionLevel.Granted else PermissionLevel.Required,
@@ -167,7 +169,7 @@ internal fun PermissionCenterCard() {
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(stringResource(R.string.permission_center), style = MaterialTheme.typography.titleMedium)
+                SectionHeader(stringResource(R.string.permission_center), glyph = KemoGlyph.Permissions)
                 Text(
                     stringResource(R.string.permission_center_summary),
                     style = MaterialTheme.typography.bodySmall,
@@ -199,12 +201,7 @@ private fun PermissionEntryRow(entry: PermissionEntry) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(
-            imageVector = entry.icon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        entry.icon()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(entry.title), style = MaterialTheme.typography.titleSmall)
             Text(

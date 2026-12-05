@@ -26,7 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
-import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
 import com.kesepain.kemoapp.ui.components.records
 import com.kesepain.kemoapp.ui.components.stringItems
@@ -40,7 +41,7 @@ fun ModelsScreen(value: JsonElement?, pendingKeys: Set<String>, onRefresh: () ->
     var selected by remember(value) { mutableStateOf(serverSelected) }
     val modelBusy = "model" in pendingKeys
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { SectionHeader(stringResource(R.string.models), names.size) { LoadingOutlinedButton(onClick = onRefresh, loading = "refresh:models" in pendingKeys) { Text(stringResource(R.string.refresh)) } } }
+        item { SectionHeader(stringResource(R.string.models), names.size, KemoGlyph.Model) { RefreshButton(onClick = onRefresh, loading = "refresh:models" in pendingKeys) } }
         if (names.isEmpty()) item { IllustratedEmptyState(stringResource(R.string.no_models)) }
         items(names, key = { it }) { model ->
             Card(

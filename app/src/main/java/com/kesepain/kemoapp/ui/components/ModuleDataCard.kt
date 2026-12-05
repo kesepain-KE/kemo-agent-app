@@ -2,6 +2,7 @@ package com.kesepain.kemoapp.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,13 +30,37 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun ModuleDataCard(module: ModuleReference, modifier: Modifier = Modifier) {
+internal fun ModuleDataCard(
+    module: ModuleReference,
+    modifier: Modifier = Modifier,
+    onOpenDetails: (() -> Unit)? = null,
+    inPane: Boolean = false,
+) {
     var showDetails by remember(module.key) { mutableStateOf(false) }
     val date = remember(module.updatedAt) { formatUpdatedAt(module.updatedAt) }
     val injectionStatus = stringResource(if (module.injected) R.string.module_injected else R.string.module_not_injected)
     val colors = MaterialTheme.colorScheme
+    val details: @Composable ColumnScope.() -> Unit = {
+        Text(injectionStatus, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        if (module.description.isNotBlank()) Text(module.description, style = MaterialTheme.typography.bodyMedium)
+        if (date.isNotBlank()) Text("${stringResource(R.string.module_updated_at)} · $date", style = MaterialTheme.typography.bodySmall)
+        if (module.health.isNotBlank()) Text(stringResource(R.string.sense_health, module.health), style = MaterialTheme.typography.bodySmall)
+        if (module.registered != null && module.injectedItems != null) {
+            Text(stringResource(R.string.sense_items, module.registered, module.injectedItems), style = MaterialTheme.typography.bodySmall)
+        }
+        module.interval?.let { Text(stringResource(R.string.sense_update_interval, it), style = MaterialTheme.typography.bodySmall) }
+        if (module.injected) SelectionContainer {
+            SafeMarkdown(module.markdown, streaming = false, compact = true, modifier = Modifier.fillMaxWidth(), loadRemoteImages = false)
+        } else {
+            Text(stringResource(R.string.module_no_injected_content), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (inPane) {
+        TabletDetailContent(details)
+        return
+    }
     Card(
-        onClick = { showDetails = true },
+        onClick = onOpenDetails ?: { showDetails = true },
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp, max = 144.dp),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
@@ -59,23 +84,7 @@ internal fun ModuleDataCard(module: ModuleReference, modifier: Modifier = Modifi
             }
         }
     }
-    if (showDetails) {
-        DetailBottomSheet(module.name, onDismissRequest = { showDetails = false }) {
-            Text(injectionStatus, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            if (module.description.isNotBlank()) Text(module.description, style = MaterialTheme.typography.bodyMedium)
-            if (date.isNotBlank()) Text("${stringResource(R.string.module_updated_at)} · $date", style = MaterialTheme.typography.bodySmall)
-            if (module.health.isNotBlank()) Text(stringResource(R.string.sense_health, module.health), style = MaterialTheme.typography.bodySmall)
-            if (module.registered != null && module.injectedItems != null) {
-                Text(stringResource(R.string.sense_items, module.registered, module.injectedItems), style = MaterialTheme.typography.bodySmall)
-            }
-            module.interval?.let { Text(stringResource(R.string.sense_update_interval, it), style = MaterialTheme.typography.bodySmall) }
-            if (module.injected) SelectionContainer {
-                SafeMarkdown(module.markdown, streaming = false, compact = true, modifier = Modifier.fillMaxWidth(), loadRemoteImages = false)
-            } else {
-                Text(stringResource(R.string.module_no_injected_content), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-    }
+    if (showDetails) DetailBottomSheet(module.name, onDismissRequest = { showDetails = false }, content = details)
 }
 
 private fun formatUpdatedAt(value: String): String {

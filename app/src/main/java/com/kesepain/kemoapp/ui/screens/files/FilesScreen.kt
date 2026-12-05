@@ -15,11 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -43,13 +39,17 @@ import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.repo.FileArea
 import com.kesepain.kemoapp.data.repo.RemoteFile
-import com.kesepain.kemoapp.data.repo.workspaceFilePath
+import com.kesepain.kemoapp.data.repo.workspaceRelativePath
 import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
 import com.kesepain.kemoapp.ui.components.JsonRecord
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
+import com.kesepain.kemoapp.ui.components.fileGlyph
 import com.kesepain.kemoapp.ui.components.records
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -72,8 +72,9 @@ internal fun FilesScreen(
     actions: FileActions,
     accountId: String,
     available: Boolean = true,
+    onPreview: ((RemoteFile) -> Unit)? = null,
 ) {
-    val phone = LocalPhoneDesign.current
+    val phone = LocalKemoDesign.current
     var preview by remember(accountId) { mutableStateOf<RemoteFile?>(null) }
     var selected by rememberSaveable(accountId) { mutableIntStateOf(if (phone) 1 else 0) }
     val uploadFiles = uploadValue.records("items", "files", "entries").filter(JsonRecord::isDisplayableFile)
@@ -118,14 +119,14 @@ internal fun FilesScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (selected == 0 && available) {
                             LoadingOutlinedButton(onClick = { uploadPicker.launch(arrayOf("*/*")) }, loading = uploadBusy) {
-                                Icon(Icons.Default.UploadFile, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                                if (!uploadBusy) {
+                                    KemoIcon(KemoGlyph.Attachment, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
                                 Text(stringResource(if (uploadBusy) R.string.uploading else R.string.upload_file))
                             }
                         }
-                        if (available) LoadingOutlinedButton(onClick = { onBrowse(scope, currentPath, currentPage) }, loading = refreshBusy) {
-                            Text(stringResource(R.string.refresh))
-                        }
+                        if (available) RefreshButton(onClick = { onBrowse(scope, currentPath, currentPage) }, loading = refreshBusy)
                     }
                 }
             }
@@ -139,7 +140,7 @@ internal fun FilesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(onClick = { onBrowse(scope, parentPath(currentPath), 1) }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_to_parent))
+                            KemoIcon(KemoGlyph.Back, stringResource(R.string.back_to_parent))
                         }
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.current_folder), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -156,23 +157,23 @@ internal fun FilesScreen(
                     file.boolean("is_dir", "is_directory") == true
                 val item = RemoteFile(
                     if (scope == "upload") FileArea.Upload else FileArea.Generated,
-                    path, rawName, workspaceFilePath(root, path),
+                    path, rawName, workspaceRelativePath(root, path),
                 )
                 Card(
                     onClick = {
                         if (isDirectory) onBrowse(scope, path, 1)
-                        else preview = item
+                        else if (onPreview != null) onPreview(item) else preview = item
                     },
                     enabled = available,
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
+                        KemoIcon(
+                            if (isDirectory) KemoGlyph.Folder else fileGlyph(rawName, file.text("mime_type", "content_type")),
                             null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp),
+                            Modifier.size(28.dp),
+                            enabled = available,
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {

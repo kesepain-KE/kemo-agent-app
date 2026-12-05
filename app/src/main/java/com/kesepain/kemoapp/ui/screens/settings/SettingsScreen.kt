@@ -40,7 +40,7 @@ import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.local.AppPreferences
 import com.kesepain.kemoapp.ui.components.BusySwitch
 import com.kesepain.kemoapp.ui.theme.KemoTone
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 import com.kesepain.kemoapp.ui.theme.phoneAccent
 
 @Composable
@@ -53,7 +53,7 @@ fun SettingsScreen(
     onBackgroundChanged: (String, String) -> Unit,
     onResetTheme: () -> Unit,
 ) {
-    val phone = LocalPhoneDesign.current
+    val phone = LocalKemoDesign.current
     val context = LocalContext.current
     var languageExpanded by remember { mutableStateOf(false) }
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -81,7 +81,7 @@ fun SettingsScreen(
                     Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         KemoTone.entries.forEach { tone ->
-                            val isWarm = LocalPhoneDesign.current && tone == KemoTone.Purple
+                            val isWarm = LocalKemoDesign.current && tone == KemoTone.Purple
                             val seed = if (isWarm) phoneAccent(MaterialTheme.colorScheme.surface.luminance() < .5f) else tone.seed
                             Box(
                                 Modifier.size(38.dp).background(seed, CircleShape).clickable { onTone(tone.name) },

@@ -16,11 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,11 +39,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
-import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
+import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
+import com.kesepain.kemoapp.ui.components.fileGlyph
 import com.kesepain.kemoapp.ui.screens.files.FileActions
 import com.kesepain.kemoapp.ui.screens.files.FileActionsMenu
 import com.kesepain.kemoapp.ui.screens.files.FilePreviewDialog
+import com.kesepain.kemoapp.ui.screens.files.copyWorkspacePath
 import kotlinx.serialization.json.JsonElement
 
 @Composable
@@ -59,6 +60,9 @@ internal fun KnowledgeScreen(
     onRefresh: () -> Unit,
     actions: FileActions,
     available: Boolean,
+    onReference: ((RemoteFile) -> Unit)? = null,
+    readOnly: Boolean = false,
+    onPreview: ((RemoteFile) -> Unit)? = null,
 ) {
     val index = remember(value) { KnowledgeIndex.parse(value) }
     var scope by rememberSaveable(accountId) { mutableStateOf("") }
@@ -86,8 +90,8 @@ internal fun KnowledgeScreen(
         location?.let(index::children).orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        SectionHeader(stringResource(R.string.knowledge)) {
-            if (available) LoadingOutlinedButton(onClick = onRefresh, loading = loading) { Text(stringResource(R.string.refresh)) }
+        SectionHeader(stringResource(R.string.knowledge), glyph = KemoGlyph.Knowledge) {
+            if (available) RefreshButton(onClick = onRefresh, loading = loading)
         }
         KnowledgePath(location, navigate)
         if (location != null) {
@@ -96,7 +100,7 @@ internal fun KnowledgeScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 label = { Text(stringResource(R.string.knowledge_search_folder)) },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
+                leadingIcon = { KemoIcon(KemoGlyph.Search, null) },
                 shape = MaterialTheme.shapes.large,
                 singleLine = true,
             )
@@ -109,20 +113,36 @@ internal fun KnowledgeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (issue != null) item { ReferenceMessage(issue) }
-                if (value == null && issue == null) item { ReferenceMessage(R.string.reference_waiting) }
+                if (value == null && issue == null) item {
+                    ReferenceMessage(if (readOnly && !available) R.string.disconnected else R.string.reference_waiting)
+                }
                 if (location == null) {
                     items(index.scopes, key = { it }) { item ->
-                        KnowledgeCard(stringResource(scopeLabel(item)), true) { navigate(KnowledgeLocation(item)) }
+                        val root = KnowledgeLocation(item)
+                        KnowledgeFolderCard(stringResource(scopeLabel(item)), index.workspacePath(root), actions.copied) {
+                            navigate(root)
+                        }
                     }
                     if (value != null && index.scopes.isEmpty() && issue == null) item { ReferenceMessage(R.string.no_knowledge) }
                 } else {
                     items(entries, key = { it.location.path }) { entry ->
-                        val summary = entry.size?.takeUnless { entry.directory }?.let { Formatter.formatShortFileSize(context, it) }
-                        KnowledgeCard(
-                            entry.name, entry.directory, summary, enabled = entry.directory || available,
-                            action = if (entry.directory) null else { { FileActionsMenu(index.file(entry), actions, available) } },
-                        ) {
-                            if (entry.directory) navigate(entry.location) else selected = entry
+                        if (entry.directory) {
+                            KnowledgeFolderCard(entry.name, index.workspacePath(entry.location), actions.copied) {
+                                navigate(entry.location)
+                            }
+                        } else {
+                            val summary = entry.size?.let { Formatter.formatShortFileSize(context, it) }
+                            val file = index.file(entry)
+                            KnowledgeCard(
+                                entry.name, folder = false, summary = summary, enabled = available,
+                                action = {
+                                    if (onReference != null) TextButton(
+                                        enabled = available && file.workspacePath.isNotBlank(),
+                                        onClick = { onReference(file) },
+                                    ) { Text(stringResource(R.string.tablet_reference)) }
+                                    FileActionsMenu(file, actions, available, readOnly)
+                                },
+                            ) { if (onPreview != null) onPreview(file) else selected = entry }
                         }
                     }
                     if (entries.isEmpty()) item {
@@ -148,7 +168,7 @@ private fun KnowledgePath(location: KnowledgeLocation?, onSelect: (KnowledgeLoca
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (location != null) IconButton(onClick = { onSelect(location.parent) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.knowledge_parent_folder))
+                KemoIcon(KemoGlyph.Back, stringResource(R.string.knowledge_parent_folder))
             }
             LazyRow(
                 state = scroll,
@@ -176,6 +196,24 @@ private fun KnowledgePath(location: KnowledgeLocation?, onSelect: (KnowledgeLoca
 }
 
 @Composable
+private fun KnowledgeFolderCard(
+    title: String,
+    workspacePath: String,
+    onCopied: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val context = LocalContext.current
+    val copy: (@Composable () -> Unit)? = if (workspacePath.isBlank()) null else {
+        {
+            IconButton(onClick = { copyWorkspacePath(context, title, workspacePath, onCopied) }) {
+                KemoIcon(KemoGlyph.Copy, stringResource(R.string.file_copy_relative_path))
+            }
+        }
+    }
+    KnowledgeCard(title, folder = true, action = copy, onClick = onOpen)
+}
+
+@Composable
 private fun KnowledgeCard(
     title: String,
     folder: Boolean,
@@ -196,7 +234,7 @@ private fun KnowledgeCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(if (folder) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
+            KemoIcon(if (folder) KemoGlyph.Folder else fileGlyph(title), null, enabled = enabled)
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (summary != null) Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

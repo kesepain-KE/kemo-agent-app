@@ -22,9 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.records
 import com.kesepain.kemoapp.ui.components.JsonRecord
-import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -52,7 +52,7 @@ internal fun VersionScreen(value: JsonElement?, issue: Int?, loading: Boolean, o
                 )
                 Text(name, style = MaterialTheme.typography.headlineSmall)
                 if (mainVersion.isNotBlank()) Text(mainVersion, style = MaterialTheme.typography.titleLarge)
-                LoadingOutlinedButton(onClick = onRefresh, loading = loading) { Text(stringResource(R.string.refresh)) }
+                RefreshButton(onClick = onRefresh, loading = loading)
             }
         }
         if (loading && value == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }

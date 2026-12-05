@@ -12,22 +12,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -55,8 +53,11 @@ import com.kesepain.kemoapp.data.remote.BridgeHttpException
 import com.kesepain.kemoapp.data.repo.FilePreviewPayload
 import com.kesepain.kemoapp.data.repo.FilePreviewTooLarge
 import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.LoadingButton
 import com.kesepain.kemoapp.ui.components.SafeMarkdown
+import com.kesepain.kemoapp.ui.components.fileGlyph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -68,6 +69,13 @@ import java.io.FileInputStream
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FilePreviewDialog(file: RemoteFile, actions: FileActions, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { BottomSheetDefaults.DragHandle() }) {
+        RemoteFilePreview(file, actions, onDismiss)
+    }
+}
+
+@Composable
+internal fun RemoteFilePreview(file: RemoteFile, actions: FileActions, onDismiss: (() -> Unit)? = null) {
     var preview by remember(file) { mutableStateOf<FilePreviewPayload?>(null) }
     var issue by remember(file) { mutableStateOf<Int?>(null) }
     var attempt by remember(file) { mutableIntStateOf(0) }
@@ -87,33 +95,40 @@ internal fun FilePreviewDialog(file: RemoteFile, actions: FileActions, onDismiss
             withContext(NonCancellable + Dispatchers.IO) { loaded?.file?.delete() }
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { BottomSheetDefaults.DragHandle() }) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onDismiss == null) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                KemoIcon(fileGlyph(file.name, preview?.mimeType.orEmpty()), null, Modifier.padding(end = 8.dp).size(20.dp))
                 Text(file.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2)
-                LoadingButton(
-                    onClick = { actions.download(file) }, loading = "download:${file.key}" in actions.pendingKeys,
-                ) { Text(stringResource(R.string.download)) }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
             }
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-                val data = preview
-                val message = issue
-                when {
-                    data != null -> FilePreviewContent(data, file.name)
-                    message != null -> Column(
-                        Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
-                        if (message in setOf(R.string.knowledge_preview_failed, R.string.knowledge_preview_office_failed)) {
-                            TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
-                        }
-                    }
-                    else -> CircularProgressIndicator(Modifier.padding(24.dp))
+            val downloading = "download:${file.key}" in actions.pendingKeys
+            LoadingButton(onClick = { actions.download(file) }, loading = downloading) {
+                if (!downloading) {
+                    KemoIcon(KemoGlyph.Download, null, Modifier.padding(end = 6.dp).size(18.dp), tint = LocalContentColor.current)
                 }
+                Text(stringResource(R.string.download))
+            }
+            if (onDismiss != null) IconButton(onClick = onDismiss) { KemoIcon(KemoGlyph.Close, stringResource(R.string.close)) }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            val data = preview
+            val message = issue
+            when {
+                data != null -> FilePreviewContent(data, file.name)
+                message != null -> Column(
+                    Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+                    if (message in setOf(R.string.knowledge_preview_failed, R.string.knowledge_preview_office_failed)) {
+                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+                    }
+                }
+                else -> CircularProgressIndicator(Modifier.padding(24.dp))
             }
         }
     }
@@ -204,8 +219,8 @@ private fun AudioPreview(preview: FilePreviewPayload) {
                     playing = it.isPlaying
                 }
             }) {
-                Icon(
-                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                KemoIcon(
+                    if (playing) KemoGlyph.Pause else KemoGlyph.Play,
                     stringResource(if (playing) R.string.media_pause else R.string.media_play),
                 )
             }
@@ -238,8 +253,8 @@ private fun VideoPreview(preview: FilePreviewPayload) {
                     playing = it.isPlaying
                 }
             }) {
-                Icon(
-                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                KemoIcon(
+                    if (playing) KemoGlyph.Pause else KemoGlyph.Play,
                     stringResource(if (playing) R.string.media_pause else R.string.media_play),
                 )
             }

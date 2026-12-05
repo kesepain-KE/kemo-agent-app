@@ -20,13 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -71,13 +68,14 @@ fun ModelPickerField(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
+            KemoIcon(KemoGlyph.Model, null, Modifier.padding(end = 8.dp).size(18.dp), enabled = enabled)
             Text(
                 selected.ifBlank { placeholder ?: stringResource(R.string.choose_model) },
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(Icons.Default.ArrowDropDown, null)
+            KemoIcon(KemoGlyph.Expand, null, enabled = enabled)
         }
     }
 
@@ -110,6 +108,7 @@ fun ModelPickerField(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.model_search_hint)) },
+                    leadingIcon = { KemoIcon(KemoGlyph.Search, null) },
                     singleLine = true,
                 )
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {

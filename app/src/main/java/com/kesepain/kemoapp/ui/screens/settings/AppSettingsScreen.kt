@@ -20,11 +20,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 
 @Composable
 fun AppSettingsScreen(downloadDirectoryUri: String, onDownloadDirectoryChanged: (String) -> Unit) {
-    val phone = LocalPhoneDesign.current
+    val phone = LocalKemoDesign.current
     val context = LocalContext.current
     val directoryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {

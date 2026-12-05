@@ -16,11 +16,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 
 @Composable
 fun IllustratedEmptyState(title: String, modifier: Modifier = Modifier) {
-    if (LocalPhoneDesign.current) {
+    if (LocalKemoDesign.current) {
         Text(
             title,
             modifier.fillMaxWidth()

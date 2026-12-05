@@ -20,9 +20,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.ui.components.JsonCard
-import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -63,8 +64,8 @@ fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            SectionHeader(stringResource(R.string.status_title)) {
-                if (canRefresh) LoadingOutlinedButton(onClick = onRefresh, loading = refreshing) { Text(stringResource(R.string.refresh)) }
+            SectionHeader(stringResource(R.string.status_title), glyph = KemoGlyph.RuntimeStatus) {
+                if (canRefresh) RefreshButton(onClick = onRefresh, loading = refreshing)
             }
         }
         item {
@@ -90,7 +91,7 @@ fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit
             }
         }
         item {
-            StatusPanel(stringResource(R.string.status_model_panel)) {
+            StatusPanel(stringResource(R.string.status_model_panel), KemoGlyph.Model) {
                 StatusRow(stringResource(R.string.status_model_protocol), protocol.ifBlank { "—" })
                 StatusRow(stringResource(R.string.status_current_model), model.ifBlank { "—" })
                 StatusRow(stringResource(R.string.reasoning_effort), effort.ifBlank { "—" })
@@ -113,7 +114,7 @@ internal fun TokenUsagePanel(value: JsonElement?, showMissing: Boolean = false) 
     val missing = stringResource(R.string.context_data_unavailable)
     fun count(key: String): String = if (showMissing && tokens.decimal(key) == null) missing else formatCount(tokens.number(key))
     val cacheRate = tokens.decimal("cache_rate")
-    StatusPanel(stringResource(R.string.status_token_panel)) {
+    StatusPanel(stringResource(R.string.status_token_panel), KemoGlyph.Tokens) {
         if (showMissing && tokens.isNullOrEmpty()) {
             Text(
                 stringResource(R.string.phone_usage_waiting),
@@ -135,17 +136,17 @@ internal fun TokenUsagePanel(value: JsonElement?, showMissing: Boolean = false) 
 }
 
 @Composable
-private fun StatusPanel(title: String, content: @Composable () -> Unit) {
+private fun StatusPanel(title: String, glyph: KemoGlyph? = null, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = if (LocalPhoneDesign.current) MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (LocalKemoDesign.current) MaterialTheme.colorScheme.surfaceContainer
             else MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            SectionHeader(title, glyph = glyph)
             content()
         }
     }

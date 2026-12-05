@@ -8,13 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 
 @Composable
 fun UnlockScreen(error: String, onBiometric: (() -> Unit)?, onPassword: (String) -> Unit) {
@@ -43,14 +44,16 @@ fun UnlockScreen(error: String, onBiometric: (() -> Unit)?, onPassword: (String)
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Default.Lock, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.height(56.dp))
+            KemoIcon(KemoGlyph.Security, null, Modifier.size(56.dp))
             Spacer(Modifier.height(18.dp))
             Text(stringResource(R.string.unlock_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.unlock_subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
             if (onBiometric != null) {
                 Button(onClick = onBiometric, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp)) {
-                    Icon(Icons.Default.Fingerprint, null); Spacer(Modifier.height(4.dp)); Text(stringResource(R.string.biometric_unlock))
+                    KemoIcon(KemoGlyph.Fingerprint, null, tint = LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.biometric_unlock))
                 }
                 Spacer(Modifier.height(18.dp))
             }

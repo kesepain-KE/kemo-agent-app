@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -32,7 +31,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun SettingsLink(
-    icon: ImageVector,
+    glyph: KemoGlyph,
     @StringRes label: Int,
     summary: String?,
     onIconLongClick: (() -> Unit)? = null,
@@ -55,7 +54,7 @@ internal fun SettingsLink(
                 Modifier.size(48.dp).then(iconAction).padding(6.dp).background(colors.surfaceContainerLow, tileShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                KemoIcon(glyph, null, Modifier.size(20.dp))
             }
             Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

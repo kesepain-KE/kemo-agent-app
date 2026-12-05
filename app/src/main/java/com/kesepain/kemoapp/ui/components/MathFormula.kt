@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -119,12 +118,11 @@ internal fun MathFormulaBlock(
                 },
                 modifier = Modifier.align(Alignment.TopEnd).size(40.dp),
             ) {
-                Icon(
-                    if (copied) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
-                    contentDescription = if (copied) "Copied" else "Copy formula",
-                    modifier = Modifier.size(17.dp),
-                    tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (copied) {
+                    Icon(Icons.Default.CheckCircle, "Copied", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                } else {
+                    KemoIcon(KemoGlyph.Copy, "Copy formula", Modifier.size(17.dp))
+                }
             }
             FormulaViewport(
                 node = parsed,

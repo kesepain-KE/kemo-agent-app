@@ -39,7 +39,7 @@ data class UserConfigDraft(
     val pluginsWhitelist: String = "",
     val taskPlanAutoAccept: Boolean = false,
 ) {
-    fun toChanges(): JsonObject = buildJsonObject {
+    fun toChanges(includeProtected: Boolean = true): JsonObject = buildJsonObject {
         put("provider", buildJsonObject {
             put("type", providerType)
             put("model", model)
@@ -60,17 +60,19 @@ data class UserConfigDraft(
         })
         put("multimodal_models", buildJsonObject { multimodal.forEach { (key, value) -> put(key, value) } })
         put("multimodal_routing", buildJsonObject { put("vision", visionRouting) })
-        put("knowledge", buildJsonObject { put("use_shared", useSharedKnowledge); put("use_global", useGlobalKnowledge) })
-        put("skills", buildJsonObject { put("shared_whitelist", stringArray(skillsSharedWhitelist)) })
-        put("expand", buildJsonObject {
-            put("shared_whitelist", stringArray(expandSharedWhitelist)); put("global_whitelist", stringArray(expandGlobalWhitelist))
-            put("prompt_injection", expandPromptInjection); put("realtime_injection", expandRealtimeInjection)
-        })
-        put("perception", buildJsonObject {
-            put("global_whitelist", stringArray(perceptionGlobalWhitelist))
-            put("prompt_injection", perceptionPromptInjection); put("realtime_injection", perceptionRealtimeInjection)
-        })
-        put("plugins", buildJsonObject { put("whitelist", stringArray(pluginsWhitelist)) })
+        if (includeProtected) {
+            put("knowledge", buildJsonObject { put("use_shared", useSharedKnowledge); put("use_global", useGlobalKnowledge) })
+            put("skills", buildJsonObject { put("shared_whitelist", stringArray(skillsSharedWhitelist)) })
+            put("expand", buildJsonObject {
+                put("shared_whitelist", stringArray(expandSharedWhitelist)); put("global_whitelist", stringArray(expandGlobalWhitelist))
+                put("prompt_injection", expandPromptInjection); put("realtime_injection", expandRealtimeInjection)
+            })
+            put("perception", buildJsonObject {
+                put("global_whitelist", stringArray(perceptionGlobalWhitelist))
+                put("prompt_injection", perceptionPromptInjection); put("realtime_injection", perceptionRealtimeInjection)
+            })
+            put("plugins", buildJsonObject { put("whitelist", stringArray(pluginsWhitelist)) })
+        }
         put("task_plan", buildJsonObject { put("auto_accept", taskPlanAutoAccept) })
     }
 

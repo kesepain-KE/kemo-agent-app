@@ -25,19 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -46,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,9 +65,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.LoadingButton
 import com.kesepain.kemoapp.ui.components.LoadingFilledTonalButton
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.update.AppAboutUiState
 import com.kesepain.kemoapp.update.AppDownloadSource
 import com.kesepain.kemoapp.update.AppUpdateRepository
@@ -88,6 +86,7 @@ fun AppAboutScreen(
     onSelectDownloadSource: (String) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    showHeader: Boolean = true,
 ) {
     val context = LocalContext.current
     val appVersion = remember(context) {
@@ -104,13 +103,13 @@ fun AppAboutScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
+        if (showHeader) item {
             Row(
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                    KemoIcon(KemoGlyph.Back, stringResource(R.string.back))
                 }
                 Text(
                     stringResource(R.string.about),
@@ -135,20 +134,20 @@ fun AppAboutScreen(
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     AboutInfoRow(
-                        icon = Icons.Outlined.PhoneAndroid,
+                        icon = { KemoIcon(KemoGlyph.AppVersion, null, it) },
                         label = stringResource(R.string.about_app_ui_version),
                         value = appVersion,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     AboutInfoRow(
-                        icon = Icons.Outlined.Description,
+                        icon = { KemoIcon(KemoGlyph.File, null, it) },
                         label = stringResource(R.string.about_open_source_license),
                         value = stringResource(R.string.about_license_apache_2),
                         onClick = { openExternalUrl(context, AppUpdateRepository.APACHE_LICENSE_URL) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     AboutInfoRow(
-                        icon = Icons.Outlined.Link,
+                        icon = { Icon(Icons.Outlined.Link, null, it, tint = MaterialTheme.colorScheme.onSecondaryContainer) },
                         label = stringResource(R.string.about_project_link),
                         value = stringResource(R.string.about_project_link_value),
                         onClick = { openExternalUrl(context, AppUpdateRepository.GITHUB_PROJECT_URL) },
@@ -275,7 +274,7 @@ private fun MaintainerCard(avatarBytes: ByteArray?, onOpenProfile: () -> Unit) {
 
 @Composable
 private fun AboutInfoRow(
-    icon: ImageVector,
+    icon: @Composable (Modifier) -> Unit,
     label: String,
     value: String,
     onClick: (() -> Unit)? = null,
@@ -291,7 +290,7 @@ private fun AboutInfoRow(
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+                icon(Modifier.size(22.dp))
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -341,12 +340,12 @@ private fun UpdateCard(
             when (update) {
                 AppUpdateUiState.Idle -> {
                     UpdateStatus(Icons.Outlined.Info, stringResource(R.string.about_update_not_checked))
-                    LoadingOutlinedButton(onClick = onCheck, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Refresh, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.about_check_update))
-                    }
+                    RefreshButton(onClick = onCheck, modifier = Modifier.fillMaxWidth(), label = R.string.about_check_update)
                 }
                 AppUpdateUiState.Checking -> {
-                    UpdateStatus(Icons.Outlined.Refresh, stringResource(R.string.about_update_checking))
+                    UpdateStatus(stringResource(R.string.about_update_checking), MaterialTheme.colorScheme.onSurfaceVariant) {
+                        KemoIcon(KemoGlyph.Refresh, null, Modifier.size(20.dp))
+                    }
                     LoadingOutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth(), loading = true) { Text(stringResource(R.string.about_update_checking)) }
                 }
                 is AppUpdateUiState.Available -> {
@@ -358,15 +357,13 @@ private fun UpdateCard(
                         onSelected = onSelectSource,
                     )
                     LoadingButton(onClick = onDownload, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                        Icon(Icons.Outlined.Download, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.about_download_update))
+                        KemoIcon(KemoGlyph.Download, null, Modifier.size(20.dp), tint = LocalContentColor.current); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.about_download_update))
                     }
                 }
                 is AppUpdateUiState.UpToDate -> {
                     ReleaseSummary(update.release)
                     UpdateStatus(Icons.Outlined.CheckCircleOutline, stringResource(R.string.about_update_latest), MaterialTheme.colorScheme.primary)
-                    LoadingOutlinedButton(onClick = onCheck, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Refresh, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.about_check_again))
-                    }
+                    RefreshButton(onClick = onCheck, modifier = Modifier.fillMaxWidth(), label = R.string.about_check_again)
                 }
                 is AppUpdateUiState.ReleaseWithoutApk -> {
                     ReleaseSummary(update.release)
@@ -384,20 +381,20 @@ private fun UpdateCard(
                 }
                 AppUpdateUiState.Failed -> {
                     UpdateStatus(Icons.Outlined.ErrorOutline, stringResource(R.string.about_update_check_failed), MaterialTheme.colorScheme.error)
-                    LoadingOutlinedButton(onClick = onCheck, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Refresh, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.retry))
-                    }
+                    RefreshButton(onClick = onCheck, modifier = Modifier.fillMaxWidth(), label = R.string.retry)
                 }
                 is AppUpdateUiState.Downloading -> {
                     ReleaseSummary(update.release)
+                    val tint = MaterialTheme.colorScheme.primary
                     UpdateStatus(
-                        Icons.Outlined.Download,
                         stringResource(
                             R.string.about_update_source_active,
                             update.source?.displayName ?: stringResource(R.string.about_download_source_auto),
                         ),
-                        MaterialTheme.colorScheme.primary,
-                    )
+                        tint,
+                    ) {
+                        KemoIcon(KemoGlyph.Download, null, Modifier.size(20.dp), tint = tint)
+                    }
                     LinearProgressIndicator(
                         progress = { update.progress / 100f },
                         modifier = Modifier.fillMaxWidth().height(6.dp),
@@ -437,7 +434,7 @@ private fun UpdateCard(
                         onSelected = onSelectSource,
                     )
                     LoadingOutlinedButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Download, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.retry))
+                        KemoIcon(KemoGlyph.Download, null, Modifier.size(20.dp), tint = LocalContentColor.current); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.retry))
                     }
                 }
             }
@@ -487,7 +484,7 @@ private fun DownloadSourceSelector(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(selectedLabel, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(22.dp))
+                KemoIcon(if (expanded) KemoGlyph.Collapse else KemoGlyph.Expand, null, Modifier.size(22.dp))
             }
             DropdownMenu(
                 expanded = expanded,
@@ -526,8 +523,13 @@ private fun DownloadSourceSelector(
 
 @Composable
 private fun UpdateStatus(icon: ImageVector, text: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    UpdateStatus(text, tint) { Icon(icon, null, modifier = Modifier.size(20.dp), tint = tint) }
+}
+
+@Composable
+private fun UpdateStatus(text: String, tint: Color, icon: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        icon()
         Text(text, modifier = Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium, color = tint)
     }
 }

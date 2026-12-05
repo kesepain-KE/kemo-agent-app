@@ -28,8 +28,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.ui.components.BusySwitch
 import com.kesepain.kemoapp.ui.components.LoadingButton
-import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.ModelPickerField
+import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.records
 import com.kesepain.kemoapp.ui.components.stringItems
 import kotlinx.serialization.json.JsonElement
@@ -45,6 +45,7 @@ fun AgentConfigScreen(
     busy: Boolean = false,
     modelsRefreshing: Boolean = false,
     capabilitiesRefreshing: Boolean = false,
+    protectedReadOnly: Boolean = false,
     onSave: (UserConfigDraft) -> Unit,
 ) {
     var draft by remember { mutableStateOf(UserConfigDraft.from(value)) }
@@ -90,7 +91,9 @@ fun AgentConfigScreen(
                     Text(stringResource(R.string.agent_configuration), style = MaterialTheme.typography.headlineSmall)
                     Text(stringResource(R.string.agent_configuration_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                LoadingButton(onClick = { onSave(draft) }, loading = busy) { Text(stringResource(R.string.save)) }
+                LoadingButton(onClick = { onSave(draft) }, enabled = !protectedReadOnly || value != null, loading = busy) {
+                    Text(stringResource(R.string.save))
+                }
             }
         }
         item {
@@ -128,14 +131,14 @@ fun AgentConfigScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        LoadingOutlinedButton(
+                        RefreshButton(
                             onClick = {
                                 onModelsRefresh()
                                 if (draft.model.isNotBlank()) onCapabilitiesRefresh(draft.model, true)
                             },
                             enabled = savedProviderType.equals("kemo", ignoreCase = true),
                             loading = modelsRefreshing,
-                        ) { Text(stringResource(R.string.refresh)) }
+                        )
                     }
                     Text(
                         text = when {
@@ -193,7 +196,7 @@ fun AgentConfigScreen(
                 }
             }
         }
-        item {
+        if (!protectedReadOnly) item {
             ConfigCard(stringResource(R.string.knowledge_permissions)) {
                 ConfigToggleRow(stringResource(R.string.use_shared_knowledge), draft.useSharedKnowledge, busy = busy) { draft = draft.copy(useSharedKnowledge = it) }
                 ConfigToggleRow(stringResource(R.string.use_global_knowledge), draft.useGlobalKnowledge, busy = busy) { draft = draft.copy(useGlobalKnowledge = it) }
@@ -204,13 +207,20 @@ fun AgentConfigScreen(
                 ConfigTextField(stringResource(R.string.plugins_whitelist), draft.pluginsWhitelist) { draft = draft.copy(pluginsWhitelist = it) }
             }
         }
-        item {
+        if (!protectedReadOnly) item {
             ConfigCard(stringResource(R.string.injection_configuration)) {
                 ConfigToggleRow(stringResource(R.string.expand_prompt_injection), draft.expandPromptInjection, busy = busy) { draft = draft.copy(expandPromptInjection = it) }
                 ConfigToggleRow(stringResource(R.string.expand_realtime_injection), draft.expandRealtimeInjection, busy = busy) { draft = draft.copy(expandRealtimeInjection = it) }
                 ConfigToggleRow(stringResource(R.string.perception_prompt_injection), draft.perceptionPromptInjection, busy = busy) { draft = draft.copy(perceptionPromptInjection = it) }
                 ConfigToggleRow(stringResource(R.string.perception_realtime_injection), draft.perceptionRealtimeInjection, busy = busy) { draft = draft.copy(perceptionRealtimeInjection = it) }
             }
+        }
+        if (protectedReadOnly) item {
+            Text(
+                stringResource(R.string.tablet_protected_configuration),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         item {
             ConfigCard(stringResource(R.string.task_configuration)) {

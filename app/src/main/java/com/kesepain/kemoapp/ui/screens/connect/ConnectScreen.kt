@@ -38,6 +38,7 @@ import com.kesepain.kemoapp.data.remote.canUpdateBinding
 import com.kesepain.kemoapp.ui.components.LoadingButton
 import com.kesepain.kemoapp.ui.components.LoadingFilledTonalButton
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
+import com.kesepain.kemoapp.ui.components.RefreshButton
 
 @Composable
 fun ConnectScreen(
@@ -121,7 +122,7 @@ fun ConnectScreen(
                 color = if (result == R.string.connection_check_success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
-            LoadingOutlinedButton(
+            RefreshButton(
                 onClick = {
                     checking = true
                     checkResult = null
@@ -136,7 +137,8 @@ fun ConnectScreen(
                 enabled = ready && !busy,
                 loading = checking,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(stringResource(R.string.connection_check)) }
+                label = R.string.connection_check,
+            )
             Spacer(Modifier.height(10.dp))
             LoadingButton(
                 onClick = { onConnect(displayName, baseUrl, peerId, connectionKey) },

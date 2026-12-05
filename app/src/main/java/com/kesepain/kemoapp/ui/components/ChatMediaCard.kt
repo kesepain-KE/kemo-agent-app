@@ -16,17 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -86,17 +76,7 @@ fun ChatMediaCard(
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = when (kind) {
-                        "image" -> Icons.Default.Image
-                        "audio" -> Icons.Default.AudioFile
-                        "video" -> Icons.Default.VideoFile
-                        else -> Icons.Default.InsertDriveFile
-                    },
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                KemoIcon(fileGlyph(media.name, media.mimeType, kind), null, Modifier.size(20.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                     Text(media.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     Text(
@@ -111,11 +91,11 @@ fun ChatMediaCard(
                 if (kind in MEDIA_KINDS && media.localUri.isBlank()) {
                     IconButton(onClick = onLoad, enabled = !media.loading) {
                         if (media.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Refresh, stringResource(R.string.media_load_preview))
+                        else KemoIcon(KemoGlyph.Refresh, stringResource(R.string.media_load_preview))
                     }
                 }
                 IconButton(onClick = onDownload) {
-                    Icon(Icons.Default.Download, stringResource(R.string.download))
+                    KemoIcon(KemoGlyph.Download, stringResource(R.string.download))
                 }
             }
         }
@@ -231,7 +211,11 @@ private fun InlineAudio(uri: String) {
             },
             enabled = player != null,
         ) {
-            Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.media_pause else R.string.media_play))
+            KemoIcon(
+                if (playing) KemoGlyph.Pause else KemoGlyph.Play,
+                stringResource(if (playing) R.string.media_pause else R.string.media_play),
+                enabled = player != null,
+            )
         }
         Slider(
             value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
@@ -288,30 +272,5 @@ private fun formatMediaTime(milliseconds: Int): String {
     return "%d:%02d".format(Locale.US, seconds / 60, seconds % 60)
 }
 
-/** Backend artifacts are not fully consistent: some audio outputs are labelled
- * `audio_output`/`speech` and some only provide a MIME type. Keep rendering
- * resilient by deriving the presentation kind from all available metadata. */
-private fun mediaKind(type: String, mimeType: String, name: String): String {
-    val normalizedType = type.trim().lowercase()
-    if (normalizedType in MEDIA_KINDS) return normalizedType
-    if (normalizedType in setOf("audio_output", "speech", "voice", "sound")) return "audio"
-    if (normalizedType in setOf("video_output", "movie")) return "video"
-    if (normalizedType in setOf("image_output", "picture", "photo")) return "image"
-    val mime = mimeType.trim().lowercase()
-    if (mime.startsWith("audio/")) return "audio"
-    if (mime.startsWith("video/")) return "video"
-    if (mime.startsWith("image/")) return "image"
-    return when (name.substringAfterLast('.', "").lowercase()) {
-        in AUDIO_EXTENSIONS -> "audio"
-        in VIDEO_EXTENSIONS -> "video"
-        in IMAGE_EXTENSIONS -> "image"
-        else -> "file"
-    }
-}
-
-private val MEDIA_KINDS = setOf("image", "audio", "video")
-private val AUDIO_EXTENSIONS = setOf("mp3", "wav", "m4a", "aac", "ogg", "oga", "flac", "opus", "amr", "3gp")
-private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v", "avi")
-private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif")
 private const val AUTO_IMAGE_LIMIT_BYTES = 24L * 1024L * 1024L
 private const val MAX_IMAGE_PREVIEW_DIMENSION = 1920
