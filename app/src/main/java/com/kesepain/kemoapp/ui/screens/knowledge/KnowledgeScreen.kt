@@ -1,56 +1,219 @@
 package com.kesepain.kemoapp.ui.screens.knowledge
 
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
-import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
+import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
-import com.kesepain.kemoapp.ui.components.StatusChip
-import com.kesepain.kemoapp.ui.components.records
+import com.kesepain.kemoapp.ui.screens.files.FileActions
+import com.kesepain.kemoapp.ui.screens.files.FileActionsMenu
+import com.kesepain.kemoapp.ui.screens.files.FilePreviewDialog
 import kotlinx.serialization.json.JsonElement
 
 @Composable
-fun KnowledgeScreen(value: JsonElement?, onRefresh: () -> Unit, onSearch: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val entries = value.records("items", "hits", "documents", "knowledge")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { SectionHeader(stringResource(R.string.knowledge), entries.size) }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.search)) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                Button(onClick = { if (query.isBlank()) onRefresh() else onSearch(query) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.search)) }
-            }
+internal fun KnowledgeScreen(
+    value: JsonElement?,
+    issue: Int?,
+    loading: Boolean,
+    accountId: String,
+    onRefresh: () -> Unit,
+    actions: FileActions,
+    available: Boolean,
+) {
+    val index = remember(value) { KnowledgeIndex.parse(value) }
+    var scope by rememberSaveable(accountId) { mutableStateOf("") }
+    var path by rememberSaveable(accountId) { mutableStateOf("") }
+    var query by rememberSaveable(accountId, scope, path) { mutableStateOf("") }
+    var selected by remember(accountId) { mutableStateOf<KnowledgeEntry?>(null) }
+    val location = KnowledgeLocation(scope, path).takeIf(index::contains)
+    val navigate: (KnowledgeLocation?) -> Unit = {
+        scope = it?.scope.orEmpty()
+        path = it?.path.orEmpty()
+        query = ""
+    }
+    val context = LocalContext.current
+    LaunchedEffect(accountId, available) { if (available && value == null) onRefresh() }
+    LaunchedEffect(index) {
+        if (value != null && scope.isNotBlank() && location == null) {
+            var parent = KnowledgeLocation(scope, path).parent
+            while (parent != null && !index.contains(parent)) parent = parent.parent
+            navigate(parent)
         }
-        if (entries.isEmpty()) item { IllustratedEmptyState(stringResource(R.string.no_knowledge)) }
-        itemsIndexed(entries, key = { index, entry -> "knowledge-$index-${entry.text("path", "id", "title", "name")}" }) { _, entry ->
-            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(entry.text("title", "name", "filename").ifBlank { entry.text("path", "id") }, style = MaterialTheme.typography.titleMedium)
-                    val summary = entry.text("summary", "description", "snippet", "content")
-                    if (summary.isNotBlank()) Text(summary.take(260), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    entry.text("source", "scope", "category").takeIf(String::isNotBlank)?.let { StatusChip(it) }
+    }
+    BackHandler(enabled = location != null && selected == null) { navigate(location?.parent) }
+
+    val entries = remember(index, location, query) {
+        location?.let(index::children).orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        SectionHeader(stringResource(R.string.knowledge)) {
+            if (available) LoadingOutlinedButton(onClick = onRefresh, loading = loading) { Text(stringResource(R.string.refresh)) }
+        }
+        KnowledgePath(location, navigate)
+        if (location != null) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                label = { Text(stringResource(R.string.knowledge_search_folder)) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                shape = MaterialTheme.shapes.large,
+                singleLine = true,
+            )
+        }
+
+        key(location) {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (issue != null) item { ReferenceMessage(issue) }
+                if (value == null && issue == null) item { ReferenceMessage(R.string.reference_waiting) }
+                if (location == null) {
+                    items(index.scopes, key = { it }) { item ->
+                        KnowledgeCard(stringResource(scopeLabel(item)), true) { navigate(KnowledgeLocation(item)) }
+                    }
+                    if (value != null && index.scopes.isEmpty() && issue == null) item { ReferenceMessage(R.string.no_knowledge) }
+                } else {
+                    items(entries, key = { it.location.path }) { entry ->
+                        val summary = entry.size?.takeUnless { entry.directory }?.let { Formatter.formatShortFileSize(context, it) }
+                        KnowledgeCard(
+                            entry.name, entry.directory, summary, enabled = entry.directory || available,
+                            action = if (entry.directory) null else { { FileActionsMenu(index.file(entry), actions, available) } },
+                        ) {
+                            if (entry.directory) navigate(entry.location) else selected = entry
+                        }
+                    }
+                    if (entries.isEmpty()) item {
+                        ReferenceMessage(if (query.isBlank()) R.string.knowledge_folder_empty else R.string.knowledge_no_match)
+                    }
                 }
             }
         }
     }
+
+    if (available) selected?.let { entry ->
+        FilePreviewDialog(index.file(entry), actions, onDismiss = { selected = null })
+    }
+}
+
+@Composable
+private fun KnowledgePath(location: KnowledgeLocation?, onSelect: (KnowledgeLocation?) -> Unit) {
+    val trail = remember(location) {
+        generateSequence(location) { it.parent }.toList().asReversed()
+    }
+    val scroll = rememberLazyListState()
+    LaunchedEffect(trail) { scroll.scrollToItem(trail.size) }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (location != null) IconButton(onClick = { onSelect(location.parent) }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.knowledge_parent_folder))
+            }
+            LazyRow(
+                state = scroll,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item {
+                    TextButton(onClick = { onSelect(null) }, enabled = location != null) {
+                        Text(stringResource(R.string.knowledge))
+                    }
+                }
+                items(trail, key = { "${it.scope}:${it.path}" }) { step ->
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { onSelect(step) }, enabled = step != location) {
+                        Text(
+                            if (step.path.isEmpty()) stringResource(scopeLabel(step.scope)) else step.path.substringAfterLast('/'),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KnowledgeCard(
+    title: String,
+    folder: Boolean,
+    summary: String? = null,
+    enabled: Boolean = true,
+    action: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(if (folder) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (summary != null) Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (action == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else action()
+        }
+    }
+}
+
+@Composable
+private fun ReferenceMessage(message: Int) {
+    Text(stringResource(message), modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private fun scopeLabel(scope: String): Int = when (scope) {
+    "user" -> R.string.knowledge_user
+    "shared" -> R.string.knowledge_shared
+    else -> R.string.knowledge_global
 }

@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,12 +41,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
-import com.kesepain.kemoapp.FilePreviewUi
+import com.kesepain.kemoapp.data.repo.FileArea
+import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.data.repo.workspaceFilePath
 import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
 import com.kesepain.kemoapp.ui.components.JsonRecord
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
 import com.kesepain.kemoapp.ui.components.records
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,42 +62,51 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun FilesScreen(
+internal fun FilesScreen(
     uploadValue: JsonElement?,
     generatedValue: JsonElement?,
     pendingKeys: Set<String>,
     error: String,
     onBrowse: (String, String, Int) -> Unit,
-    onUpload: (Uri, String) -> Unit,
-    onDownload: (String, String) -> Unit,
-    onDelete: (String, String) -> Unit,
-    preview: FilePreviewUi?,
-    onPreview: (String, String, String) -> Unit,
-    onClosePreview: () -> Unit,
+    onUpload: (Uri) -> Unit,
+    actions: FileActions,
+    accountId: String,
+    available: Boolean = true,
 ) {
-    var selected by rememberSaveable { mutableIntStateOf(0) }
+    val phone = LocalPhoneDesign.current
+    var preview by remember(accountId) { mutableStateOf<RemoteFile?>(null) }
+    var selected by rememberSaveable(accountId) { mutableIntStateOf(if (phone) 1 else 0) }
     val uploadFiles = uploadValue.records("items", "files", "entries").filter(JsonRecord::isDisplayableFile)
     val generatedFiles = generatedValue.records("items", "files", "entries").filter(JsonRecord::isDisplayableFile)
     val files = if (selected == 0) uploadFiles else generatedFiles
     val scope = if (selected == 0) "upload" else "download"
     val listing = if (selected == 0) uploadValue else generatedValue
     val currentPath = listing.listingText("path")
+    val root = listing.listingText("root")
     val currentPage = listing.paginationInt("page", 1)
     val totalPages = listing.paginationInt("total_pages", 1)
     val uploadBusy = "upload" in pendingKeys
     val refreshBusy = "refresh:files:$scope" in pendingKeys
     val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onUpload(uri, currentPath)
+        if (uri != null) onUpload(uri)
     }
-    LaunchedEffect(Unit) {
-        onBrowse("upload", "", 1)
-        onBrowse("download", "", 1)
+    LaunchedEffect(available, accountId) {
+        if (available) {
+            onBrowse("upload", "", 1)
+            onBrowse("download", "", 1)
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = selected) {
-            Tab(selected = selected == 0, onClick = { selected = 0 }, text = { Text(stringResource(R.string.upload_files)) })
-            Tab(selected = selected == 1, onClick = { selected = 1 }, text = { Text(stringResource(R.string.generated_files)) })
+        val groups = if (phone) listOf(1, 0) else listOf(0, 1)
+        TabRow(selectedTabIndex = groups.indexOf(selected)) {
+            groups.forEach { group ->
+                Tab(
+                    selected = selected == group,
+                    onClick = { selected = group },
+                    text = { Text(stringResource(if (group == 0) R.string.upload_files else R.string.generated_files)) },
+                )
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -102,14 +116,14 @@ fun FilesScreen(
             item {
                 SectionHeader(stringResource(if (selected == 0) R.string.upload_files else R.string.generated_files)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (selected == 0) {
+                        if (selected == 0 && available) {
                             LoadingOutlinedButton(onClick = { uploadPicker.launch(arrayOf("*/*")) }, loading = uploadBusy) {
                                 Icon(Icons.Default.UploadFile, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(if (uploadBusy) R.string.uploading else R.string.upload_file))
                             }
                         }
-                        LoadingOutlinedButton(onClick = { onBrowse(scope, currentPath, currentPage) }, loading = refreshBusy) {
+                        if (available) LoadingOutlinedButton(onClick = { onBrowse(scope, currentPath, currentPage) }, loading = refreshBusy) {
                             Text(stringResource(R.string.refresh))
                         }
                     }
@@ -140,11 +154,16 @@ fun FilesScreen(
                 val rawName = file.text("name", "filename").ifBlank { path.substringAfterLast('/').substringAfterLast('\\') }
                 val isDirectory = file.text("type", "kind").lowercase() in setOf("directory", "dir", "folder") ||
                     file.boolean("is_dir", "is_directory") == true
+                val item = RemoteFile(
+                    if (scope == "upload") FileArea.Upload else FileArea.Generated,
+                    path, rawName, workspaceFilePath(root, path),
+                )
                 Card(
                     onClick = {
                         if (isDirectory) onBrowse(scope, path, 1)
-                        else onPreview(scope, path, rawName)
+                        else preview = item
                     },
+                    enabled = available,
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
@@ -173,10 +192,8 @@ fun FilesScreen(
                         }
                         if (isDirectory) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.open_folder))
-                        } else if (selected == 0) {
-                            LoadingOutlinedButton(onClick = { onDelete("upload", path) }, loading = "file:upload:$path" in pendingKeys) { Text(stringResource(R.string.delete)) }
                         } else {
-                            LoadingOutlinedButton(onClick = { onDownload("download", path) }, loading = "download:download:$path" in pendingKeys) { Text(stringResource(R.string.download)) }
+                            FileActionsMenu(item, actions, online = available)
                         }
                     }
                 }
@@ -200,14 +217,7 @@ fun FilesScreen(
             }
         }
     }
-    preview?.let { value ->
-        FilePreviewDialog(
-            preview = value,
-            onDismiss = onClosePreview,
-            downloading = "download:${value.scope}:${value.path}" in pendingKeys,
-            onDownload = { onDownload(value.scope, value.path) },
-        )
-    }
+    if (available) preview?.let { FilePreviewDialog(it, actions, onDismiss = { preview = null }) }
 }
 
 private fun JsonElement?.listingText(key: String): String =
