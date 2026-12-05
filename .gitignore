@@ -11,6 +11,7 @@ local.properties
 # 本地开发文档与开发临时目录（不推送）
 开发文档/
 开发临时/
+tmp/
 .DS_Store
 
 # Python release-contract test cache
