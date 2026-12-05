@@ -17,14 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
@@ -56,12 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -72,26 +66,35 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kesepain.kemoapp.AppUiState
+import com.kesepain.kemoapp.MainActivity
 import com.kesepain.kemoapp.MainViewModel
 import com.kesepain.kemoapp.UiMessageType
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.data.stream.ChatRole
 import com.kesepain.kemoapp.ui.components.JsonRecord
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
+import com.kesepain.kemoapp.ui.components.TabletDetail
 import com.kesepain.kemoapp.ui.components.records
 import com.kesepain.kemoapp.ui.components.stringItems
 import com.kesepain.kemoapp.ui.screens.chat.ChatScreen
 import com.kesepain.kemoapp.ui.screens.chat.HistoryDrawer
 import com.kesepain.kemoapp.ui.screens.chat.HistoryActions
 import com.kesepain.kemoapp.ui.screens.chat.HistoryUi
-import com.kesepain.kemoapp.ui.screens.chat.PhoneChatControls
+import com.kesepain.kemoapp.ui.screens.chat.ChatControls
+import com.kesepain.kemoapp.ui.screens.chat.TabletChatControls
 import com.kesepain.kemoapp.ui.screens.chat.PhoneDrawerLinks
 import com.kesepain.kemoapp.ui.screens.chat.PhoneDrawerShortcut
 import com.kesepain.kemoapp.ui.screens.knowledge.KnowledgeScreen
+import com.kesepain.kemoapp.ui.screens.knowledge.KnowledgeIndex
 import com.kesepain.kemoapp.ui.screens.connect.ConnectScreen
 import com.kesepain.kemoapp.ui.screens.config.AgentConfigScreen
 import com.kesepain.kemoapp.ui.screens.config.UserConfigDraft
 import com.kesepain.kemoapp.ui.screens.config.reasoningEffortOptions
 import com.kesepain.kemoapp.ui.screens.files.FilesScreen
 import com.kesepain.kemoapp.ui.screens.files.FileActions
+import com.kesepain.kemoapp.ui.screens.files.RemoteFilePreview
 import com.kesepain.kemoapp.ui.screens.modules.ModulesScreen
 import com.kesepain.kemoapp.ui.screens.settings.APP_EASTER_EGG_ROUTE
 import com.kesepain.kemoapp.ui.screens.settings.AppAboutScreen
@@ -105,20 +108,20 @@ import com.kesepain.kemoapp.ui.screens.settings.SecurityScreen
 import com.kesepain.kemoapp.ui.screens.settings.VersionScreen
 import com.kesepain.kemoapp.ui.screens.settings.settingsLinks
 import com.kesepain.kemoapp.ui.screens.status.StatusScreen
-import com.kesepain.kemoapp.ui.screens.status.TokenUsagePanel
 import com.kesepain.kemoapp.ui.screens.tasks.TasksScreen
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
+import com.kesepain.kemoapp.ui.theme.LocalTabletDesign
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-private data class Tab(val route: String, val label: Int, val icon: ImageVector)
+private data class Tab(val route: String, val label: Int, val icon: @Composable () -> Unit)
 private val tabs = listOf(
-    Tab("chat", R.string.tab_chat, Icons.Default.ChatBubbleOutline),
-    Tab("tasks", R.string.tab_tasks, Icons.Default.CheckCircleOutline),
-    Tab("files", R.string.tab_files, Icons.Default.Folder),
-    Tab("modules", R.string.tab_modules, Icons.Default.Apps),
-    Tab("profile", R.string.tab_profile, Icons.Default.PersonOutline),
+    Tab("chat", R.string.tab_chat) { Icon(Icons.Default.ChatBubbleOutline, null) },
+    Tab("tasks", R.string.tab_tasks) { KemoIcon(KemoGlyph.TaskPlan, null) },
+    Tab("files", R.string.tab_files) { KemoIcon(KemoGlyph.Folder, null) },
+    Tab("modules", R.string.tab_modules) { KemoIcon(KemoGlyph.Modules, null) },
+    Tab("profile", R.string.tab_profile) { KemoIcon(KemoGlyph.Account, null) },
 )
 
 @Composable
@@ -129,20 +132,27 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
     val pendingKeys by viewModel.pendingKeys.collectAsState()
     val appAbout by viewModel.appAbout.collectAsState()
     val view = LocalView.current
-    val window = view.context.findActivity()?.window
+    val activity = view.context.findActivity()
+    val window = activity?.window
     var editingAccountId by remember { mutableStateOf<String?>(null) }
     var pendingForcedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route.orEmpty()
     val immersive = route == APP_EASTER_EGG_ROUTE
     val mainRoute = tabs.any { it.route == route }
-    val phone = LocalPhoneDesign.current
+    val modern = LocalKemoDesign.current
+    val tablet = LocalTabletDesign.current
+    val phone = modern && !tablet
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var workbenchSection by rememberSaveable {
         mutableStateOf(if (initialTask) WorkbenchSection.Plans else WorkbenchSection.Overview)
     }
+    var tabletSection by rememberSaveable { mutableStateOf(WorkbenchSection.Plans) }
+    var tabletPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var tabletEditingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tabletSubmittedVersion by remember { mutableStateOf<Long?>(null) }
     var widgetOpened by rememberSaveable { mutableStateOf(false) }
     val currentAccount = state.preferences.accounts.firstOrNull { it.id == state.preferences.currentAccountId }
     val openDrawer: () -> Unit = {
@@ -163,7 +173,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
     val reasoning = remember(state.agentConfig, state.modelCapabilities) {
         reasoningEffortOptions(state.agentConfig, state.modelCapabilities)
     }
-    val phoneChat = if (phone) {
+    val chatControls = if (modern) {
         val models = remember(state.models) {
             val records = state.models.records("models", "items", "data")
             (records.map { it.text("id", "name", "model") } + state.models.stringItems("models", "items", "data"))
@@ -177,13 +187,13 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                         ?.text("id", "name", "model").orEmpty()
                 }
         }
-        PhoneChatControls(
+        ChatControls(
             model = reasoning.model.ifBlank { selected },
             models = models,
             activeRunId = state.activeRunId,
             modelsLoading = "refresh:models" in pendingKeys,
             available = state.configured,
-            busy = state.busy || "model" in pendingKeys,
+            busy = if (tablet) "model" in pendingKeys || "conversation:mutation" in pendingKeys else state.busy || "model" in pendingKeys,
             onOpenDrawer = openDrawer,
             onOpenReference = { openWorkbench(WorkbenchSection.Reference) },
             onLoadModels = { viewModel.loadModels() },
@@ -252,7 +262,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     onClick = {
                         val accountId = pendingForcedAccount.id
                         pendingForcedAccountId = null
-                        if (viewModel.switchAccount(accountId, force = true)) navigateToChat()
+                        if (viewModel.switchAccount(accountId, force = true) && !tablet) navigateToChat()
                     },
                 ) {
                     Text(stringResource(R.string.feedback_account_switch_force_confirm))
@@ -295,11 +305,144 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
     val fileActions = FileActions(
         pendingKeys, viewModel::previewFile, viewModel::downloadFile, viewModel::changeFile, viewModel::reportCopied,
     )
-    val fileBrowser: @Composable () -> Unit = {
+    val fileBrowser: @Composable (((RemoteFile) -> Unit)?) -> Unit = { onPreview ->
         FilesScreen(
             state.uploadFiles, state.generatedFiles, pendingKeys, state.error,
             viewModel::loadFiles, viewModel::uploadFile, fileActions,
             accountId = state.preferences.currentAccountId, available = state.configured,
+            onPreview = onPreview,
+        )
+    }
+    val settingsPage: @Composable (String, Boolean, (String?) -> Unit, () -> Unit) -> Unit = { page, inPane, openConnection, onBack ->
+        when (page) {
+            "status" -> {
+                LaunchedEffect(state.preferences.currentAccountId, state.configured) {
+                    if (state.configured) viewModel.loadStatus()
+                }
+                StatusScreen(state.status, "refresh:status" in pendingKeys, viewModel::loadStatus, canRefresh = state.configured)
+            }
+            "profile" -> {
+                LaunchedEffect(state.preferences.currentAccountId, state.configured, modern) {
+                    if (state.configured) {
+                        viewModel.loadProfileAvatar()
+                        if (!modern && state.versions == null) viewModel.loadFrameworkVersion()
+                    }
+                }
+                ProfileScreen(
+                    state.preferences.accounts, state.preferences.currentAccountId,
+                    state.configured,
+                    state.avatarBytes,
+                    MainViewModel.ACCOUNT_TRANSFER_IMPORT_KEY in pendingKeys,
+                    MainViewModel.ACCOUNT_TRANSFER_EXPORT_KEY in pendingKeys,
+                    onSwitch = { accountId ->
+                        if (viewModel.accountSwitchRequiresConfirmation(accountId)) {
+                            pendingForcedAccountId = accountId
+                        } else if (viewModel.switchAccount(accountId)) {
+                            if (!inPane) navigateToChat()
+                        }
+                    },
+                    onEdit = { accountId ->
+                        viewModel.clearError()
+                        openConnection(accountId)
+                    },
+                    onDelete = viewModel::deleteAccount,
+                    onAdd = {
+                        viewModel.clearError()
+                        openConnection(null)
+                    },
+                    onImport = viewModel::importAccount,
+                    onExport = viewModel::exportAccount,
+                    connectionIssue = state.connectionIssue,
+                    connectionCheckMessage = state.connectionCheckMessage,
+                    checkingConnection = "check:connection" in pendingKeys,
+                    onCheckConnection = viewModel::checkCurrentConnection,
+                    footer = {
+                        if (!modern) settingsLinks(phone = false, state.preferences.notifications, state.versions, onOpenPage, onLockApp)
+                    },
+                )
+            }
+            "settings" -> {
+                SettingsScreen(
+                    state.preferences, viewModel::setTheme, viewModel::setTone, onLanguageChanged,
+                    viewModel::setDynamicColor,
+                    viewModel::setThemeBackground,
+                    viewModel::resetTheme,
+                )
+            }
+            "app-settings" -> {
+                AppSettingsScreen(state.preferences.downloadDirectoryUri, viewModel::setDownloadDirectoryUri)
+            }
+            "notifications" -> {
+                NotificationsScreen(state.preferences.notifications, viewModel::setNotifications)
+            }
+            "security" -> {
+                SecurityScreen(
+                    state.preferences.biometricEnabled,
+                    viewModel::setBiometricEnabled,
+                    viewModel::reportBiometricRequired,
+                    viewModel::reportBiometricFailed,
+                    viewModel::reportPasswordFailed,
+                    viewModel::changeAppPassword,
+                )
+            }
+            "models" -> { ModelsScreen(state.models, pendingKeys, viewModel::loadModels, viewModel::selectModel) }
+            "agent-config" -> {
+                AgentConfigScreen(
+                    value = state.agentConfig,
+                    models = state.models,
+                    modelCapabilities = state.modelCapabilities,
+                    onRefresh = viewModel::loadAgentConfig,
+                    onModelsRefresh = { viewModel.loadModels(true) },
+                    onCapabilitiesRefresh = viewModel::loadModelCapabilities,
+                    busy = "config" in pendingKeys,
+                    modelsRefreshing = "refresh:models" in pendingKeys,
+                    capabilitiesRefreshing = "refresh:model-capabilities" in pendingKeys,
+                    protectedReadOnly = tablet,
+                ) { viewModel.patchAgentConfig(it.toChanges(includeProtected = !tablet)) }
+            }
+            "versions" -> {
+                LaunchedEffect(state.preferences.currentAccountId) { viewModel.loadFrameworkVersion() }
+                VersionScreen(state.versions, state.versionIssue, "refresh:framework-version" in pendingKeys, viewModel::loadFrameworkVersion)
+            }
+            "app-about" -> {
+                AppAboutScreen(
+                    state = appAbout,
+                    onBack = onBack,
+                    showHeader = !inPane,
+                    onLoad = viewModel::loadAppAbout,
+                    onCheckUpdate = viewModel::checkForAppUpdate,
+                    onSelectDownloadSource = viewModel::selectAppUpdateDownloadSource,
+                    onDownloadUpdate = viewModel::downloadAppUpdate,
+                    onInstallUpdate = viewModel::installDownloadedUpdate,
+                )
+            }
+        }
+    }
+    val connectionPage: @Composable (String?, Boolean, () -> Unit, () -> Unit) -> Unit = { accountId, inPane, onBack, onSaved ->
+        var phoneSubmittedVersion by remember(accountId) { mutableStateOf<Long?>(null) }
+        val submitted = if (inPane) tabletSubmittedVersion else phoneSubmittedVersion
+        LaunchedEffect(state.connectionSuccessVersion, state.busy, submitted) {
+            if (submitted == null) return@LaunchedEffect
+            if (!state.busy && state.connectionSuccessVersion > submitted) {
+                if (inPane) tabletSubmittedVersion = null else phoneSubmittedVersion = null
+                onSaved()
+            }
+        }
+        val current = state.preferences.accounts.firstOrNull { it.id == accountId }
+        ConnectScreen(
+            current = current,
+            busy = state.busy,
+            error = state.error,
+            onConnect = { displayName, baseUrl, peerId, key ->
+                if (inPane) tabletSubmittedVersion = state.connectionSuccessVersion
+                else phoneSubmittedVersion = state.connectionSuccessVersion
+                if (accountId == null) viewModel.connect(displayName, baseUrl, peerId, key)
+                else viewModel.reconnectAccount(accountId, displayName, baseUrl, peerId, key)
+            },
+            onExit = onBack,
+            exitLabel = R.string.cancel,
+            onRename = accountId?.let { id -> { name -> viewModel.renameAccount(id, name) } },
+            onCheck = { address, id, key -> viewModel.checkConnection(address, id, key, accountId) },
         )
     }
     val scaffold: @Composable () -> Unit = {
@@ -314,7 +457,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
         Scaffold(
             containerColor = when {
                 !backgroundActive -> MaterialTheme.colorScheme.surface
-                phone -> MaterialTheme.colorScheme.background
+                modern -> MaterialTheme.colorScheme.background
                 else -> Color.Transparent
             },
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -323,7 +466,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
             contentWindowInsets = if (route == "chat" || immersive) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (mainRoute && !phone && !useNavigationRail) NavigationBar(
+                if (mainRoute && !modern && !useNavigationRail) NavigationBar(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = navigationContainer,
                 ) {
@@ -332,7 +475,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                         NavigationBarItem(
                             selected = route == tab.route,
                             onClick = { navController.navigate(tab.route) { popUpTo(navController.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                            icon = { Icon(tab.icon, null) },
+                            icon = tab.icon,
                             label = { Text(stringResource(tab.label)) },
                         )
                     }
@@ -341,7 +484,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
             },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding)) {
-                if (mainRoute && !phone && useNavigationRail) {
+                if (mainRoute && !modern && useNavigationRail) {
                     NavigationRail(
                         modifier = Modifier.fillMaxHeight(),
                         containerColor = navigationContainer,
@@ -351,7 +494,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                             NavigationRailItem(
                                 selected = route == tab.route,
                                 onClick = { navController.navigate(tab.route) { popUpTo(navController.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(tab.icon, null) },
+                                icon = tab.icon,
                                 label = { Text(stringResource(tab.label)) },
                             )
                         }
@@ -366,21 +509,17 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (phone && !immersive && route.isNotEmpty() && route !in setOf("chat", "workbench", "app-about")) {
+                    if (modern && !immersive && route.isNotEmpty() && route !in setOf("chat", "workbench", "app-about")) {
                         PhonePageHeader(
                             stringResource(phonePageTitle(route)),
                             onBack = { navController.popBackStack() },
-                            onDrawer = if (route in setOf("cron", "status", "modules", "knowledge")) openDrawer else null,
+                            onDrawer = if (phone && route in setOf("cron", "status", "modules", "knowledge")) openDrawer else null,
                         )
                     }
                     NavHost(
                         navController,
-                        startDestination = if (initialTask && !phone) "tasks" else "chat",
-                        // The chat host must span the entire pane beside the navigation rail.
-                        // Constraining the NavHost itself left an extra vertical "window" on
-                        // both sides and also confined the history drawer/scrim to the centered
-                        // 1120 dp area. Chat already controls the readable width of its own
-                        // bubbles, so let its canvas and overlays use the full tablet pane.
+                        startDestination = if (initialTask && !modern) "tasks" else "chat",
+                        // Keep chat overlays on the full canvas; TabletWorkspace caps the reading column.
                         modifier = if (route == "chat" || route == "workbench" || immersive) {
                             Modifier.fillMaxSize()
                         } else {
@@ -389,38 +528,166 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     ) {
             composable("chat") {
                 key(state.preferences.currentAccountId) {
-                    ChatScreen(
-                        state.chatEntries,
-                        historyUi,
-                        historyActions,
-                        state.status,
-                        state.streaming,
-                        state.chatClosed,
-                        reasoning.selected,
-                        reasoning.options,
-                        reasoning.available,
-                        "reasoning-effort" in pendingKeys || "refresh:model-capabilities" in pendingKeys,
-                        viewModel::setReasoningEffort,
-                        viewModel::sendChat,
-                        viewModel::newConversation,
-                        viewModel::clearConversation,
-                        viewModel::retryLastResponse,
-                        viewModel::compressConversation,
-                        viewModel::saveAndNewConversation,
-                        viewModel::reportCopied,
-                        state.pendingChatAttachments,
-                        state.chatAttachmentUploading,
-                        state.guidanceSubmitting,
-                        state.chatStopping,
-                        viewModel::addChatAttachment,
-                        viewModel::removeChatAttachment,
-                        viewModel::stopChat,
-                        viewModel::loadChatMedia,
-                        viewModel::loadChatAttachment,
-                        fileActions,
-                        phone = phoneChat,
-                        sessionId = state.chatSessionId,
-                    )
+                    val showChat: @Composable (ChatControls?, TabletChatControls?) -> Unit = { controls, tabletControls ->
+                        ChatScreen(
+                            entries = state.chatEntries,
+                            historyUi = historyUi,
+                            historyActions = historyActions,
+                            status = state.status,
+                            streaming = state.streaming,
+                            chatClosed = state.chatClosed,
+                            reasoningEffort = reasoning.selected,
+                            reasoningEffortOptions = reasoning.options,
+                            reasoningEffortAvailable = reasoning.available,
+                            reasoningEffortBusy = "reasoning-effort" in pendingKeys || "refresh:model-capabilities" in pendingKeys,
+                            onReasoningEffortChange = viewModel::setReasoningEffort,
+                            onSend = viewModel::sendChat,
+                            onNewConversation = viewModel::newConversation,
+                            onClearConversation = viewModel::clearConversation,
+                            onRetryLastResponse = viewModel::retryLastResponse,
+                            onCompressConversation = viewModel::compressConversation,
+                            onSaveAndNewConversation = viewModel::saveAndNewConversation,
+                            onCopied = viewModel::reportCopied,
+                            pendingAttachments = state.pendingChatAttachments,
+                            attachmentUploading = state.chatAttachmentUploading,
+                            guidanceSubmitting = state.guidanceSubmitting,
+                            chatStopping = state.chatStopping,
+                            onAddAttachment = viewModel::addChatAttachment,
+                            onRemoveAttachment = viewModel::removeChatAttachment,
+                            onStop = viewModel::stopChat,
+                            onLoadMedia = viewModel::loadChatMedia,
+                            onLoadAttachment = viewModel::loadChatAttachment,
+                            fileActions = fileActions,
+                            contextUpdate = state.chatContext,
+                            controls = controls,
+                            tablet = tabletControls,
+                            sessionId = state.chatSessionId,
+                        )
+                    }
+                    if (tablet && chatControls != null) {
+                        val draft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+                        var preview by remember { mutableStateOf<RemoteFile?>(null) }
+                        var detail by remember { mutableStateOf<TabletDetail?>(null) }
+                        val closePage: () -> Unit = {
+                            preview = null
+                            detail = null
+                            tabletPage = null
+                            tabletEditingId = null
+                            tabletSubmittedVersion = null
+                        }
+                        val backPage: () -> Unit = {
+                            focus.clearFocus(force = true)
+                            if (tabletPage == "connect") {
+                                tabletEditingId = null
+                                tabletSubmittedVersion = null
+                                tabletPage = "profile"
+                            } else closePage()
+                        }
+                        val openPage: (String) -> Unit = { page ->
+                            if (page == APP_EASTER_EGG_ROUTE) navController.navigate(page)
+                            else {
+                                if (page == "agent-config" && state.configured) viewModel.loadAgentConfig()
+                                tabletPage = page
+                            }
+                        }
+                        val openPreview: (RemoteFile) -> Unit = { preview = it }
+                        var search by rememberSaveable { mutableStateOf(false) }
+                        val openSearch: () -> Unit = {
+                            focus.clearFocus(force = true)
+                            scope.launch { if (drawer.isOpen) drawer.close() }
+                            search = true
+                        }
+                        val main = activity as? MainActivity
+                        DisposableEffect(main) {
+                            main?.onSearchShortcut = openSearch
+                            onDispose { main?.onSearchShortcut = null }
+                        }
+                        val firstPrompt = state.chatEntries.firstOrNull { it.role == ChatRole.USER }?.text.orEmpty()
+                        val sessionTitle = remember(state.conversations, state.chatSessionId, firstPrompt) {
+                            state.conversations.records("sessions")
+                                .firstOrNull { it.text("session_id") == state.chatSessionId }
+                                ?.text("title").orEmpty().ifBlank {
+                                    firstPrompt.lineSequence().firstOrNull()?.take(80).orEmpty()
+                                }
+                        }.ifBlank { stringResource(R.string.untitled_conversation) }
+                        val appendReference: (RemoteFile) -> Unit = { file ->
+                            val text = draft.value.text
+                            val updated = appendKnowledgeCitation(text, file.workspacePath)
+                            if (updated != text) {
+                                draft.value = TextFieldValue(updated, TextRange(updated.length))
+                            }
+                        }
+                        val tabletHistory = historyUi.copy(
+                            allowChanges = historyUi.available && !state.streaming && !state.chatAttachmentUploading &&
+                                "conversation:mutation" !in pendingKeys,
+                        )
+                        LaunchedEffect(state.configured, state.preferences.currentAccountId) {
+                            if (state.configured) viewModel.loadProfileAvatar()
+                        }
+                        TabletWorkspace(
+                            tabletSection, { closePage(); tabletSection = it }, drawer, tabletHistory, historyActions,
+                            onOpenHistory = {
+                                focus.clearFocus(force = true)
+                                scope.launch { if (drawer.isOpen) drawer.close() else drawer.open() }
+                            },
+                            onNew = {
+                                focus.clearFocus(force = true)
+                                viewModel.newConversation()
+                            },
+                            onSearch = openSearch,
+                            accountName = currentAccount?.label.orEmpty(),
+                            avatar = state.avatarBytes,
+                            onTheme = viewModel::setTheme,
+                            page = tabletPage,
+                            pageTitle = tabletPage?.let { if (it == "connect") R.string.connect_title else phonePageTitle(it) },
+                            preview = preview.takeIf { state.configured },
+                            detail = detail,
+                            onBack = backPage,
+                            onClosePage = closePage,
+                            workbench = { dismissOverlay ->
+                                WorkbenchContent(
+                                    tabletSection, state, viewModel, pendingKeys, fileActions, { fileBrowser(openPreview) },
+                                    openPage, onLockApp, tablet = true,
+                                    onReference = if (state.chatClosed) null else { file ->
+                                        appendReference(file)
+                                        dismissOverlay()
+                                    },
+                                    onPreview = openPreview,
+                                    detail = detail,
+                                    onDetail = { detail = it },
+                                )
+                            },
+                            workbenchPage = { page ->
+                                if (page == "connect") connectionPage(tabletEditingId, true, backPage, backPage)
+                                else settingsPage(page, true, { id ->
+                                    tabletEditingId = id
+                                    tabletPage = "connect"
+                                }, backPage)
+                            },
+                            workbenchPreview = { RemoteFilePreview(it, fileActions) },
+                        ) { toggle, showReference ->
+                            showChat(
+                                chatControls.copy(onOpenReference = showReference),
+                                TabletChatControls(sessionTitle, toggle, onUndoRound = {
+                                    viewModel.undoLastRound { restored ->
+                                        val updated = draft.value.text.takeIf(String::isNotBlank)?.let { "$restored\n$it" } ?: restored
+                                        draft.value = TextFieldValue(updated, TextRange(restored.length))
+                                    }
+                                }, draft = draft),
+                            )
+                        }
+                        if (search) {
+                            val index = remember(state.knowledge) { KnowledgeIndex.parse(state.knowledge) }
+                            TabletSearch(
+                                tabletHistory, historyActions, index,
+                                state.knowledgeIssue, "refresh:knowledge" in pendingKeys,
+                                onSearchKnowledge = viewModel::loadKnowledge,
+                                canReference = state.configured && !state.chatClosed,
+                                onReference = appendReference,
+                                onDismiss = { search = false },
+                            )
+                        }
+                    } else showChat(chatControls, null)
                 }
             }
             composable("tasks") {
@@ -438,12 +705,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     showPlans = false, canRefresh = state.configured, cronIssue = state.cronIssue,
                 )
             }
-            composable("status") {
-                LaunchedEffect(state.preferences.currentAccountId, state.configured) {
-                    if (state.configured) viewModel.loadStatus()
-                }
-                StatusScreen(state.status, "refresh:status" in pendingKeys, viewModel::loadStatus, canRefresh = state.configured)
-            }
+            composable("status") { settingsPage("status", false, {}, {}) }
             composable("modules") {
                 key(state.preferences.currentAccountId) {
                     ModulesScreen(
@@ -452,7 +714,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     )
                 }
             }
-            composable("files") { fileBrowser() }
+            composable("files") { fileBrowser(null) }
             composable("knowledge") {
                 KnowledgeScreen(
                     value = state.knowledge,
@@ -471,178 +733,27 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     onBack = { navController.popBackStack() },
                     onDrawer = openDrawer,
                 ) {
-                    when (workbenchSection) {
-                        WorkbenchSection.Overview -> {
-                            LaunchedEffect(state.configured) {
-                                if (state.configured) {
-                                    viewModel.loadCron()
-                                    viewModel.loadStatus()
-                                }
-                            }
-                            TasksScreen(
-                                null, state.cron, pendingKeys,
-                                onRefresh = { viewModel.loadCron(); viewModel.loadStatus() },
-                                readCron = viewModel::readCronDetail,
-                                showPlans = false,
-                                canRefresh = state.configured,
-                                cronIssue = state.cronIssue,
-                            ) {
-                                TokenUsagePanel(state.status, showMissing = true)
-                            }
-                        }
-                        WorkbenchSection.Plans -> {
-                            LaunchedEffect(state.configured) { if (state.configured) viewModel.loadTasks() }
-                            TasksScreen(
-                                state.tasks, null, pendingKeys, viewModel::loadTasks, viewModel::readCronDetail,
-                                showScheduled = false,
-                                canRefresh = state.configured,
-                            ) {
-                                PhoneDeviceLink { onOpenPage("app-settings") }
-                            }
-                        }
-                        WorkbenchSection.Files -> fileBrowser()
-                        WorkbenchSection.Reference -> PhoneReferenceSection(state, onOpenPage)
-                        WorkbenchSection.Settings -> {
-                            LaunchedEffect(state.preferences.currentAccountId, state.configured) {
-                                if (state.configured && state.versions == null) viewModel.loadFrameworkVersion()
-                            }
-                            PhoneConfigSection(state.preferences.notifications, state.versions, onOpenPage, onLockApp)
-                        }
-                    }
+                    WorkbenchContent(workbenchSection, state, viewModel, pendingKeys, fileActions, { fileBrowser(null) },
+                        onOpenPage, onLockApp, tablet = false, onReference = null)
                 }
             }
-            composable("profile") {
-                LaunchedEffect(state.preferences.currentAccountId, state.configured, phone) {
-                    if (state.configured) {
-                        viewModel.loadProfileAvatar()
-                        if (!phone && state.versions == null) viewModel.loadFrameworkVersion()
-                    }
-                }
-                ProfileScreen(
-                    state.preferences.accounts, state.preferences.currentAccountId,
-                    state.configured,
-                    state.avatarBytes,
-                    MainViewModel.ACCOUNT_TRANSFER_IMPORT_KEY in pendingKeys,
-                    MainViewModel.ACCOUNT_TRANSFER_EXPORT_KEY in pendingKeys,
-                    onSwitch = { accountId ->
-                        if (viewModel.accountSwitchRequiresConfirmation(accountId)) {
-                            pendingForcedAccountId = accountId
-                        } else if (viewModel.switchAccount(accountId)) {
-                            navigateToChat()
-                        }
-                    },
-                    onEdit = { accountId ->
-                        viewModel.clearError()
+            for (page in listOf("profile", "settings", "app-settings", "notifications", "security", "models", "agent-config", "versions", "app-about")) {
+                composable(page) {
+                    settingsPage(page, false, { accountId ->
                         editingAccountId = accountId
                         navController.navigate("connect")
-                    },
-                    onDelete = viewModel::deleteAccount,
-                    onAdd = {
-                        viewModel.clearError()
-                        editingAccountId = null
-                        navController.navigate("connect")
-                    },
-                    onImport = viewModel::importAccount,
-                    onExport = viewModel::exportAccount,
-                    connectionIssue = state.connectionIssue,
-                    connectionCheckMessage = state.connectionCheckMessage,
-                    checkingConnection = "check:connection" in pendingKeys,
-                    onCheckConnection = viewModel::checkCurrentConnection,
-                    footer = {
-                        if (!phone) settingsLinks(phone = false, state.preferences.notifications, state.versions, onOpenPage, onLockApp)
-                    },
-                )
-            }
-            composable("settings") {
-                SettingsScreen(
-                    state.preferences, viewModel::setTheme, viewModel::setTone, onLanguageChanged,
-                    viewModel::setDynamicColor,
-                    viewModel::setThemeBackground,
-                    viewModel::resetTheme,
-                )
-            }
-            composable("app-settings") {
-                AppSettingsScreen(state.preferences.downloadDirectoryUri, viewModel::setDownloadDirectoryUri)
-            }
-            composable("notifications") {
-                NotificationsScreen(state.preferences.notifications, viewModel::setNotifications)
-            }
-            composable("security") {
-                SecurityScreen(
-                    state.preferences.biometricEnabled,
-                    viewModel::setBiometricEnabled,
-                    viewModel::reportBiometricRequired,
-                    viewModel::reportBiometricFailed,
-                    viewModel::reportPasswordFailed,
-                    viewModel::changeAppPassword,
-                )
-            }
-            composable("models") { ModelsScreen(state.models, pendingKeys, viewModel::loadModels, viewModel::selectModel) }
-            composable("agent-config") {
-                AgentConfigScreen(
-                    value = state.agentConfig,
-                    models = state.models,
-                    modelCapabilities = state.modelCapabilities,
-                    onRefresh = viewModel::loadAgentConfig,
-                    onModelsRefresh = { viewModel.loadModels(true) },
-                    onCapabilitiesRefresh = viewModel::loadModelCapabilities,
-                    busy = "config" in pendingKeys,
-                    modelsRefreshing = "refresh:models" in pendingKeys,
-                    capabilitiesRefreshing = "refresh:model-capabilities" in pendingKeys,
-                ) { viewModel.patchAgentConfig(it.toChanges()) }
-            }
-            composable("versions") {
-                LaunchedEffect(state.preferences.currentAccountId) { viewModel.loadFrameworkVersion() }
-                VersionScreen(state.versions, state.versionIssue, "refresh:framework-version" in pendingKeys, viewModel::loadFrameworkVersion)
-            }
-            composable("app-about") {
-                AppAboutScreen(
-                    state = appAbout,
-                    onBack = { navController.popBackStack() },
-                    onLoad = viewModel::loadAppAbout,
-                    onCheckUpdate = viewModel::checkForAppUpdate,
-                    onSelectDownloadSource = viewModel::selectAppUpdateDownloadSource,
-                    onDownloadUpdate = viewModel::downloadAppUpdate,
-                    onInstallUpdate = viewModel::installDownloadedUpdate,
-                )
+                    }, { navController.popBackStack() })
+                }
             }
             composable(APP_EASTER_EGG_ROUTE) {
                 AppEasterEggScreen(onFinish = { navController.popBackStack() })
             }
             composable("connect") {
-                var submittedAtVersion by remember { mutableStateOf<Long?>(null) }
-                LaunchedEffect(state.connectionSuccessVersion, state.busy, submittedAtVersion) {
-                    val submittedVersion = submittedAtVersion ?: return@LaunchedEffect
-                    if (!state.busy && state.connectionSuccessVersion > submittedVersion) {
-                        submittedAtVersion = null
-                        editingAccountId = null
-                        navController.navigate("chat") {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = false }
-                            launchSingleTop = true
-                            restoreState = false
-                        }
-                    }
-                }
-                // A new account starts with an empty form; only the explicit edit
-                // route receives an existing account's name and endpoint.
-                val current = editingAccountId?.let { accountId ->
-                    state.preferences.accounts.firstOrNull { it.id == accountId }
-                }
-                ConnectScreen(
-                    current = current,
-                    busy = state.busy,
-                    error = state.error,
-                    onConnect = { displayName, baseUrl, peerId, key ->
-                        submittedAtVersion = state.connectionSuccessVersion
-                        val editing = editingAccountId
-                        if (editing == null) viewModel.connect(displayName, baseUrl, peerId, key)
-                        else viewModel.reconnectAccount(editing, displayName, baseUrl, peerId, key)
-                    },
-                    onExit = { navController.popBackStack() },
-                    exitLabel = R.string.cancel,
-                    onRename = editingAccountId?.let { accountId -> { name -> viewModel.renameAccount(accountId, name) } },
-                    onCheck = { address, id, key -> viewModel.checkConnection(address, id, key, editingAccountId) },
-                )
+                connectionPage(editingAccountId, false, { navController.popBackStack() }, {
+                    editingAccountId = null
+                    navigateToChat()
+                })
+
                     }
                     }
                 }
@@ -670,10 +781,10 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     openFromDrawer("workbench")
                 },
                 shortcuts = listOf(
-                    PhoneDrawerShortcut(R.string.cron_title, Icons.Default.Schedule) { openFromDrawer("cron") },
-                    PhoneDrawerShortcut(R.string.status_title, Icons.Default.Assessment) { openFromDrawer("status") },
-                    PhoneDrawerShortcut(R.string.modules_title, Icons.Default.Apps) { openFromDrawer("modules") },
-                    PhoneDrawerShortcut(R.string.knowledge, Icons.AutoMirrored.Filled.MenuBook) { openFromDrawer("knowledge") },
+                    PhoneDrawerShortcut(R.string.cron_title, KemoGlyph.Cron) { openFromDrawer("cron") },
+                    PhoneDrawerShortcut(R.string.status_title, KemoGlyph.RuntimeStatus) { openFromDrawer("status") },
+                    PhoneDrawerShortcut(R.string.modules_title, KemoGlyph.Modules) { openFromDrawer("modules") },
+                    PhoneDrawerShortcut(R.string.knowledge, KemoGlyph.Knowledge) { openFromDrawer("knowledge") },
                 ),
                 onAccount = { openFromDrawer("profile") },
                 onTheme = viewModel::setTheme,
@@ -700,6 +811,7 @@ private fun phonePageTitle(route: String): Int = when (route) {
     "agent-config" -> R.string.agent_configuration
     "models" -> R.string.models
     "versions" -> R.string.about_framework_version
+    "app-about" -> R.string.about
     else -> R.string.app_name
 }
 

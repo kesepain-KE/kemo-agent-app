@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -50,7 +51,17 @@ import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
 class MainActivity : FragmentActivity() {
+    internal var onSearchShortcut: (() -> Unit)? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        val search = onSearchShortcut
+        if (search != null && keyCode == KeyEvent.KEYCODE_K && (event.isCtrlPressed || event.isMetaPressed)) {
+            search()
+            return true
+        }
+        return super.onKeyShortcut(keyCode, event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +76,7 @@ class MainActivity : FragmentActivity() {
             val backgroundActive = state.preferences.themeBackgroundUri.isNotBlank()
             val config = LocalConfiguration.current
             val phoneDesign = config.smallestScreenWidthDp < 600 && config.screenWidthDp < 840
+            val tabletDesign = config.smallestScreenWidthDp >= 600
             var showSplash by rememberSaveable { mutableStateOf(true) }
             DisposableEffect(state.configured, state.unlocked) {
                 if (!state.configured || !state.unlocked) {
@@ -73,7 +85,7 @@ class MainActivity : FragmentActivity() {
                 onDispose { }
             }
             LaunchedEffect(Unit) { delay(650); showSplash = false }
-            KemoTheme(tone, dark, state.preferences.dynamicColor, backgroundActive, phoneDesign) {
+            KemoTheme(tone, dark, state.preferences.dynamicColor, backgroundActive, phoneDesign, tabletDesign) {
                 Box(Modifier.fillMaxSize()) {
                     AppBackground(
                         uriValue = state.preferences.themeBackgroundUri,

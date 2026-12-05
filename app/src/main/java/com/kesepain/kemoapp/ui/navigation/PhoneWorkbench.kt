@@ -18,22 +18,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,11 +35,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.AppUiState
+import com.kesepain.kemoapp.MainViewModel
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.data.repo.RemoteFile
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.SettingsLink
+import com.kesepain.kemoapp.ui.components.TabletDetail
+import com.kesepain.kemoapp.ui.screens.files.FileActions
+import com.kesepain.kemoapp.ui.screens.knowledge.KnowledgeScreen
+import com.kesepain.kemoapp.ui.screens.modules.ModulesScreen
 import com.kesepain.kemoapp.ui.screens.modules.expansionReferences
 import com.kesepain.kemoapp.ui.screens.modules.perceptionReferences
 import com.kesepain.kemoapp.ui.screens.settings.settingsLinks
+import com.kesepain.kemoapp.ui.screens.status.TokenUsagePanel
+import com.kesepain.kemoapp.ui.screens.tasks.TasksScreen
 import kotlinx.serialization.json.JsonElement
 
 internal enum class WorkbenchSection(@StringRes val label: Int) {
@@ -65,46 +68,56 @@ internal fun PhoneWorkbench(
     onDrawer: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val tabs = rememberLazyListState()
-    LaunchedEffect(section) {
-        val item = tabs.layoutInfo.visibleItemsInfo.firstOrNull { it.index == section.ordinal }
-        if (item == null || item.offset < 0 || item.offset + item.size > tabs.layoutInfo.viewportEndOffset) {
-            tabs.scrollToItem(section.ordinal)
-        }
-    }
     Column(Modifier.fillMaxSize()) {
         PhonePageHeader(
             stringResource(R.string.phone_workbench), onBack, onDrawer, backLabel = R.string.phone_return_to_chat,
         )
-        LazyRow(
-            state = tabs,
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(WorkbenchSection.entries) { item ->
-                val selected = item == section
-                Box(
-                    Modifier.heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .selectable(selected, role = Role.Tab, onClick = { onSection(item) }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(item.label),
-                        modifier = Modifier.background(
-                            if (selected) colors.primary else colors.surfaceContainer,
-                            CircleShape,
-                        ).padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
+        WorkbenchTabs(section, onSection)
+        Box(Modifier.fillMaxWidth().weight(1f)) { content() }
+    }
+}
+
+@Composable
+internal fun WorkbenchTabs(section: WorkbenchSection, onSection: (WorkbenchSection) -> Unit) {
+    WorkbenchTabs(WorkbenchSection.entries, section, { it.label }, onSection)
+}
+
+@Composable
+internal fun <T> WorkbenchTabs(items: List<T>, selected: T, label: (T) -> Int, onSelect: (T) -> Unit) {
+    val tabs = rememberLazyListState()
+    val index = items.indexOf(selected)
+    LaunchedEffect(index) {
+        val item = tabs.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null || item.offset < 0 || item.offset + item.size > tabs.layoutInfo.viewportEndOffset) {
+            tabs.scrollToItem(index)
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    LazyRow(
+        state = tabs,
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(items) { item ->
+            val active = item == selected
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(CircleShape)
+                    .selectable(active, role = Role.Tab, onClick = { onSelect(item) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(label(item)),
+                    modifier = Modifier.background(
+                        if (active) colors.primary else colors.surfaceContainer,
+                        CircleShape,
+                    ).padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
-        Box(Modifier.fillMaxWidth().weight(1f)) { content() }
     }
 }
 
@@ -118,11 +131,11 @@ internal fun PhonePageHeader(
     Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         Text(title, modifier = Modifier.padding(horizontal = 52.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(backLabel))
+            KemoIcon(KemoGlyph.Back, stringResource(backLabel))
         }
         if (onDrawer != null) {
             IconButton(onClick = onDrawer, modifier = Modifier.align(Alignment.CenterEnd)) {
-                Icon(Icons.Default.Menu, stringResource(R.string.phone_open_drawer))
+                KemoIcon(KemoGlyph.Sidebar, stringResource(R.string.phone_open_drawer))
             }
         }
     }
@@ -138,13 +151,13 @@ internal fun PhoneReferenceSection(state: AppUiState, onOpen: (String) -> Unit) 
             color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
         SettingsLink(
-            Icons.AutoMirrored.Filled.MenuBook, R.string.knowledge, stringResource(R.string.knowledge_summary),
+            KemoGlyph.Knowledge, R.string.knowledge, stringResource(R.string.knowledge_summary),
             onClick = { onOpen("knowledge") },
         )
         val expands = remember(state.expands) { expansionReferences(state.expands).size }
         val senses = remember(state.senses) { perceptionReferences(state.senses).size }
         SettingsLink(
-            Icons.Default.Apps, R.string.modules_title,
+            KemoGlyph.Modules, R.string.modules_title,
             when {
                 state.expands != null && state.senses != null -> stringResource(R.string.phone_reference_modules_summary, expands, senses)
                 state.expands != null -> stringResource(R.string.phone_reference_expands_summary, expands)
@@ -167,14 +180,108 @@ internal fun PhoneConfigSection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { SettingsLink(Icons.Default.PersonOutline, R.string.phone_account_management, stringResource(R.string.phone_accounts_summary)) { onOpen("profile") } }
-        item { SettingsLink(Icons.Default.Tune, R.string.agent_configuration, stringResource(R.string.agent_configuration_summary)) { onOpen("agent-config") } }
-        item { SettingsLink(Icons.Default.Assessment, R.string.status_title, stringResource(R.string.status_summary)) { onOpen("status") } }
+        item { SettingsLink(KemoGlyph.Account, R.string.phone_account_management, stringResource(R.string.phone_accounts_summary)) { onOpen("profile") } }
+        item { SettingsLink(KemoGlyph.AgentConfig, R.string.agent_configuration, stringResource(R.string.agent_configuration_summary)) { onOpen("agent-config") } }
+        item { SettingsLink(KemoGlyph.RuntimeStatus, R.string.status_title, stringResource(R.string.status_summary)) { onOpen("status") } }
         settingsLinks(phone = true, notifications, versions, onOpen, onLock)
     }
 }
 
 @Composable
 internal fun PhoneDeviceLink(onOpen: () -> Unit) {
-    SettingsLink(Icons.Default.Devices, R.string.phone_device_permissions, stringResource(R.string.phone_device_permissions_summary), onClick = onOpen)
+    SettingsLink(KemoGlyph.Device, R.string.phone_device_permissions, stringResource(R.string.phone_device_permissions_summary), onClick = onOpen)
+}
+
+@Composable
+internal fun WorkbenchContent(
+    section: WorkbenchSection,
+    state: AppUiState,
+    viewModel: MainViewModel,
+    pending: Set<String>,
+    fileActions: FileActions,
+    fileBrowser: @Composable () -> Unit,
+    onPage: (String) -> Unit,
+    onLock: (() -> Unit)?,
+    tablet: Boolean,
+    onReference: ((RemoteFile) -> Unit)?,
+    onPreview: ((RemoteFile) -> Unit)? = null,
+    detail: TabletDetail? = null,
+    onDetail: ((TabletDetail) -> Unit)? = null,
+) {
+    val account = state.preferences.currentAccountId
+    val online = state.configured
+    when (section) {
+        WorkbenchSection.Overview -> {
+            var refresh by remember { mutableStateOf(0) }
+            LaunchedEffect(account, online) {
+                if (online) {
+                    viewModel.loadCron()
+                    if (!tablet) viewModel.loadStatus()
+                }
+            }
+            TasksScreen(
+                null, state.cron, pending,
+                onRefresh = {
+                    viewModel.loadCron()
+                    if (tablet) refresh++ else viewModel.loadStatus()
+                },
+                readCron = viewModel::readCronDetail,
+                showPlans = false,
+                canRefresh = online,
+                cronIssue = state.cronIssue,
+                detail = detail,
+                onDetail = onDetail,
+            ) {
+                if (tablet) TabletTokenUsage(account, online, refresh, viewModel::readTokenUsage)
+                else TokenUsagePanel(state.status, showMissing = true)
+            }
+        }
+        WorkbenchSection.Plans -> {
+            LaunchedEffect(account, online, if (tablet) state.chatSessionId else "") {
+                if (online) {
+                    if (tablet) viewModel.refreshTabletPlans() else viewModel.loadTasks()
+                }
+            }
+            TasksScreen(
+                state.tasks, null, pending,
+                onRefresh = { if (tablet) viewModel.refreshTabletPlans() else viewModel.loadTasks() },
+                readCron = viewModel::readCronDetail,
+                showScheduled = false,
+                canRefresh = online,
+                onPausePlan = if (tablet && online && state.chatSessionId.startsWith("app-")) {
+                    { id -> viewModel.taskAction(id, "pause", state.chatSessionId, account) }
+                } else null,
+                detail = detail,
+                onDetail = onDetail,
+            ) {
+                PhoneDeviceLink { onPage("app-settings") }
+            }
+        }
+        WorkbenchSection.Files -> if (onPreview != null) {
+            TabletFiles(account, online, viewModel, fileActions, fileBrowser, onPreview)
+        } else fileBrowser()
+        WorkbenchSection.Reference -> if (tablet) {
+            TabletReference(showTabs = detail == null) {
+                when (it) {
+                    TabletReferenceTab.Knowledge -> KnowledgeScreen(
+                        state.knowledge, state.knowledgeIssue, "refresh:knowledge" in pending,
+                        account, viewModel::loadKnowledge, fileActions, online,
+                        onReference = onReference, readOnly = true, onPreview = onPreview,
+                    )
+                    TabletReferenceTab.Skills -> TabletSkills(account, online, viewModel::readSkills)
+                    TabletReferenceTab.Modules -> ModulesScreen(
+                        state.expands, state.senses, state.expandsIssue, state.sensesIssue,
+                        "refresh:modules" in pending, viewModel::loadModules, online,
+                        detail = detail, onDetail = onDetail,
+                    )
+                }
+            }
+        } else PhoneReferenceSection(state, onPage)
+        WorkbenchSection.Settings -> {
+            LaunchedEffect(account, online) {
+                if (online && state.versions == null) viewModel.loadFrameworkVersion()
+            }
+            PhoneConfigSection(state.preferences.notifications, state.versions, onPage, onLock)
+        }
+    }
 }

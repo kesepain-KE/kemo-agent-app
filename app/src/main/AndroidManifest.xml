@@ -58,7 +58,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.KemoApp" />
+            android:theme="@style/Theme.KemoDeviceAction" />
         <service
             android:name=".chat.ChatKeepAliveService"
             android:exported="false"

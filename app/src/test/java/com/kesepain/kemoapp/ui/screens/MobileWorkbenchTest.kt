@@ -5,7 +5,7 @@ import com.kesepain.kemoapp.data.local.LocalHistoryMark
 import com.kesepain.kemoapp.data.remote.BridgeHttpException
 import com.kesepain.kemoapp.data.repo.FileArea
 import com.kesepain.kemoapp.data.repo.scopedFilePath
-import com.kesepain.kemoapp.data.repo.workspaceFilePath
+import com.kesepain.kemoapp.data.repo.workspaceRelativePath
 import com.kesepain.kemoapp.ui.screens.chat.ChatCommand
 import com.kesepain.kemoapp.ui.screens.chat.historyItems
 import com.kesepain.kemoapp.ui.screens.files.previewIssue
@@ -61,9 +61,29 @@ class MobileWorkbenchTest {
         val shared = index.file(index.children(KnowledgeLocation("shared")).single())
         assertFalse(shared.area.writable)
         assertEquals("knowledge/share/Readme.md", shared.workspacePath)
-        assertEquals("", workspaceFilePath("C:/private", "Readme.md"))
-        assertEquals("", workspaceFilePath("users/qa/knowledge", "../private"))
+        assertEquals("", workspaceRelativePath("C:/private", "Readme.md"))
+        assertEquals("", workspaceRelativePath("users/qa/knowledge", "../private"))
         assertEquals("p.txt", scopedFilePath(FileArea.Upload, "qa", "users/qa/file_upload/p.txt"))
+    }
+
+    @Test
+    fun knowledgeFolderCopyUsesWorkspaceRelativePathsOnly() {
+        val index = KnowledgeIndex.parse(Json.parseToJsonElement("""
+            {"roots":[{"scope":"user","relative_path":"users/qa/knowledge/","absolute_path":"C:/private"},
+                      {"scope":"shared","relative_path":"knowledge/share"},
+                      {"scope":"global","absolute_path":"/private/knowledge"}],
+             "directories":[{"scope":"user","relative_path":"项目"},
+                            {"scope":"user","relative_path":"项目/空目录"},
+                            {"scope":"shared","relative_path":"项目"}]}
+        """.trimIndent()))
+        val user = KnowledgeLocation("user")
+        val project = index.children(user).single().location
+        val nested = index.children(project).single().location
+        assertEquals("users/qa/knowledge", index.workspacePath(user))
+        assertEquals("users/qa/knowledge/项目/空目录", index.workspacePath(nested))
+        assertEquals("knowledge/share/项目", index.workspacePath(project.copy(scope = "shared")))
+        assertEquals("", index.workspacePath(KnowledgeLocation("global")))
+        assertEquals("", workspaceRelativePath("/private/knowledge", ""))
     }
 
     @Test
