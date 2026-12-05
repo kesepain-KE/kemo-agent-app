@@ -39,11 +39,10 @@ class OfflineAccountSwitchContractTest {
 
     private fun stringsSource(path: String): String = projectFile(path).readText()
 
-    /** Returns the switch body without accidentally matching logout()/other APIs. */
     private fun switchBody(source: String): String {
         val start = source.indexOf("fun switchAccount(")
         require(start >= 0) { "switchAccount() not found" }
-        val end = source.indexOf("\n    fun logout(", start).takeIf { it >= 0 } ?: source.length
+        val end = source.indexOf("\n    fun setTheme(", start).takeIf { it >= 0 } ?: source.length
         return source.substring(start, end)
     }
 
@@ -84,7 +83,8 @@ class OfflineAccountSwitchContractTest {
 
         assertTrue("switch must use the local-runtime detach path", body.contains("detachLocalAccountRuntime()"))
         assertTrue("the old local stream must be cancelled", helper.contains("chatJob?.cancel()"))
-        assertTrue("the old account socket must be stopped", helper.contains("eventSocket?.stop()"))
+        val socket = functionBody(source, "private fun stopEventSocket(", "\n    private suspend fun markBindingRejected(")
+        assertTrue("the old account socket must be stopped", helper.contains("stopEventSocket()") && socket.contains("eventSocket?.stop()"))
         assertFalse(
             "account switching must never issue the remote cancel-run operation",
             body.contains("repo.cancelRun("),
@@ -116,7 +116,7 @@ class OfflineAccountSwitchContractTest {
             body.indexOf("prefs.setCurrentAccount("),
             body.indexOf("prefs.switchCurrentAccount("),
         ).filter { it >= 0 }.minOrNull() ?: -1
-        val reconnect = body.indexOf("repo.ensureAccountSession(")
+        val reconnect = body.indexOf("repo.verifySavedBinding(")
 
         assertTrue("switch path must publish the target account", localSwitch >= 0)
         if (reconnect >= 0) {
@@ -213,14 +213,14 @@ class OfflineAccountSwitchContractTest {
         val resume = functionBody(
             source,
             "suspend fun resumeRun(",
-            "\n    private data class SseConsumeResult",
+            "\n    /**",
         )
 
         assertTrue("streamChat must accept an explicit account id", stream.contains("accountId: String? = null"))
         assertTrue("streamChat must pin its bundle to that account", stream.contains("bundle(accountId)"))
-        assertTrue("stream reconnect snapshots must retain the origin account", stream.contains("runSnapshot(runId, cursor, account.id)"))
-        assertTrue("stream reconnects must retain the origin account", stream.contains("resumeRun(runId, cursor, account.id)"))
-        assertTrue("resumeRun must accept an explicit account id", resume.contains("accountId: String? = null"))
+        assertTrue("stream reconnect snapshots must retain the origin account", stream.contains("runSnapshot(runId, sessionId, after, account.id)"))
+        assertTrue("stream reconnects must retain the origin account", stream.contains("resumeRun(runId, sessionId, cursor.after, account.id"))
+        assertTrue("resumeRun must accept an explicit account id", resume.contains("accountId: String"))
         assertTrue("resumeRun must pin its bundle to that account", resume.contains("bundle(accountId)"))
     }
 
@@ -253,8 +253,8 @@ class OfflineAccountSwitchContractTest {
         assertTrue("resume must carry the account id", resume.contains("accountId: String"))
         assertTrue("resume must carry the account epoch", resume.contains("expectedEpoch: Long"))
         assertTrue("resume must reject stale account callbacks", resume.contains("accountEpoch == expectedEpoch"))
-        assertTrue("resume snapshot calls must be account-pinned", resume.contains("repo.runSnapshot(runId, cursor, accountId)"))
-        assertTrue("resume stream calls must be account-pinned", resume.contains("repo.resumeRun(runId, cursor, accountId)"))
+        assertTrue("resume snapshot calls must be account-pinned", resume.contains("repo.runSnapshot(runId, sessionId, after, accountId)"))
+        assertTrue("resume stream calls must be account-pinned", resume.contains("repo.resumeRun(runId, sessionId, cursor.after, accountId)"))
         assertTrue(
             "an old account job must not clear a newer account job",
             resume.contains("chatJob === currentCoroutineContext()[Job]") ||
@@ -297,7 +297,13 @@ class OfflineAccountSwitchContractTest {
         assertTrue("run history recovery must use the selected account", callMentionsAccount(recoveredHistory, "conversationMessages"))
         assertTrue("status refresh must use the selected account", callMentionsAccount(status, "status"))
         assertTrue("authoritative status history must use the selected account", callMentionsAccount(authoritative, "conversationMessages"))
-        assertTrue("conversation refresh must use the selected account", callMentionsAccount(conversations, "conversations"))
+        assertTrue("conversation refresh passes its verified account context", conversations.contains("loadConversationsInternal(request = request)"))
+        val historyLoader = functionBody(
+            source,
+            "private suspend fun loadConversationsInternal(",
+            "\n    private suspend fun loadModulesInternal(",
+        )
+        assertTrue("the history loader must use the selected account", callMentionsAccount(historyLoader, "conversations"))
     }
 
     private fun callMentionsAccount(body: String, method: String): Boolean {

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -20,9 +21,12 @@ val Context.kemoDataStore by preferencesDataStore("kemo_preferences")
 data class AccountConfig(
     val id: String,
     val baseUrl: String,
-    val username: String,
+    @SerialName("username") val boundUser: String,
     val displayName: String = "",
-)
+    val peerId: String = "",
+) {
+    val label: String get() = displayName.ifBlank { boundUser }
+}
 
 @Serializable
 data class AccountChatState(
@@ -45,6 +49,15 @@ internal fun resolveAccountChatState(
     return AccountChatState()
 }
 
+@Serializable
+data class LocalHistoryMark(
+    val title: String,
+    val updatedAt: String,
+    val rounds: Long,
+    val pinned: Boolean = false,
+    val favorite: Boolean = false,
+)
+
 data class AppPreferences(
     val accounts: List<AccountConfig> = emptyList(),
     val currentAccountId: String = "",
@@ -57,6 +70,7 @@ data class AppPreferences(
     val chatHistoryJson: String = "[]",
     val chatSessionId: String = "",
     val chatActiveRunId: String = "",
+    val historyMarks: Map<String, LocalHistoryMark> = emptyMap(),
     val autoLockMinutes: Int = 5,
     val widgetPending: Int = 0,
     val widgetLatest: String = "",
@@ -80,6 +94,8 @@ class Prefs(private val context: Context) {
             legacyHistory = values[CHAT_HISTORY] ?: "[]",
             legacySessionId = values[CHAT_SESSION_ID].orEmpty(),
         )
+        val showWidgetSummary = values[WIDGET_ACCOUNT] == currentAccountId &&
+            values[WIDGET_SESSION] == currentChat.sessionId
         AppPreferences(
             accounts = accounts,
             currentAccountId = currentAccountId,
@@ -92,9 +108,10 @@ class Prefs(private val context: Context) {
             chatHistoryJson = currentChat.historyJson,
             chatSessionId = currentChat.sessionId,
             chatActiveRunId = currentChat.activeRunId,
+            historyMarks = historyMarks(values, currentAccountId),
             autoLockMinutes = values[AUTO_LOCK] ?: 5,
-            widgetPending = values[WIDGET_PENDING] ?: 0,
-            widgetLatest = values[WIDGET_LATEST].orEmpty(),
+            widgetPending = if (showWidgetSummary) values[WIDGET_PENDING] ?: 0 else 0,
+            widgetLatest = if (showWidgetSummary) values[WIDGET_LATEST].orEmpty() else "",
             downloadDirectoryUri = values[DOWNLOAD_DIRECTORY_URI].orEmpty(),
             themeBackgroundUri = values[THEME_BACKGROUND_URI].orEmpty(),
             themeBackgroundMime = values[THEME_BACKGROUND_MIME].orEmpty(),
@@ -103,12 +120,15 @@ class Prefs(private val context: Context) {
 
     suspend fun snapshot(): AppPreferences = flow.first()
 
-    suspend fun saveAccount(account: AccountConfig, makeCurrent: Boolean = true) {
+    suspend fun saveBinding(account: AccountConfig, encryptedKey: String) {
         context.kemoDataStore.edit { values ->
             val current = runCatching { json.decodeFromString<List<AccountConfig>>(values[ACCOUNTS] ?: "[]") }.getOrDefault(emptyList())
-            val updated = current.filterNot { it.id == account.id } + account
+            val updated = if (current.any { it.id == account.id }) {
+                current.map { if (it.id == account.id) account else it }
+            } else current + account
             values[ACCOUNTS] = json.encodeToString(updated)
-            if (makeCurrent || values[CURRENT_ACCOUNT].isNullOrBlank()) values[CURRENT_ACCOUNT] = account.id
+            values[SecureStore.preferenceKey(account.id, SecureStore.CONNECTION_KEY)] = encryptedKey
+            if (values[CURRENT_ACCOUNT].isNullOrBlank()) values[CURRENT_ACCOUNT] = account.id
         }
     }
 
@@ -122,6 +142,9 @@ class Prefs(private val context: Context) {
             val chatStates = runCatching {
                 json.decodeFromString<Map<String, AccountChatState>>(values[ACCOUNT_CHAT_STATES] ?: "{}")
             }.getOrDefault(emptyMap()).toMutableMap()
+            values.asMap().keys.filter { it.name.startsWith(SecureStore.accountPrefix(id)) }
+                .forEach { values.remove(it) }
+            values.remove(historyMarksKey(id))
             chatStates.remove(id)
             values[ACCOUNT_CHAT_STATES] = json.encodeToString(chatStates)
             if (values[LEGACY_CHAT_ACCOUNT] == id) {
@@ -226,10 +249,18 @@ class Prefs(private val context: Context) {
         }
     }
 
-    suspend fun setWidgetSummary(pending: Int, latest: String) {
+    suspend fun setWidgetSummary(accountId: String, sessionId: String, pending: Int, latest: String) {
         context.kemoDataStore.edit { values ->
+            val chatStates = runCatching {
+                json.decodeFromString<Map<String, AccountChatState>>(values[ACCOUNT_CHAT_STATES] ?: "{}")
+            }.getOrDefault(emptyMap())
+            if (values[CURRENT_ACCOUNT].orEmpty() != accountId ||
+                chatStates[accountId]?.sessionId.orEmpty() != sessionId
+            ) return@edit
             values[WIDGET_PENDING] = pending
             values[WIDGET_LATEST] = latest
+            values[WIDGET_ACCOUNT] = accountId
+            values[WIDGET_SESSION] = sessionId
         }
     }
 
@@ -246,6 +277,40 @@ class Prefs(private val context: Context) {
             values[CHAT_SESSION_ID] = sessionId
         }
     }
+
+    suspend fun toggleHistoryMark(accountId: String, sessionId: String, snapshot: LocalHistoryMark, pin: Boolean) {
+        updateHistoryMarks(accountId) { marks ->
+            val current = marks[sessionId] ?: snapshot
+            val updated = snapshot.copy(
+                pinned = if (pin) !current.pinned else current.pinned,
+                favorite = if (pin) current.favorite else !current.favorite,
+            )
+            if (updated.pinned || updated.favorite) marks[sessionId] = updated else marks.remove(sessionId)
+        }
+    }
+
+    suspend fun renameHistoryMark(accountId: String, sessionId: String, title: String) {
+        updateHistoryMarks(accountId) { marks -> marks[sessionId]?.let { marks[sessionId] = it.copy(title = title) } }
+    }
+
+    suspend fun removeHistoryMarks(accountId: String, sessionIds: Set<String>) =
+        updateHistoryMarks(accountId) { it.keys.removeAll(sessionIds) }
+
+    private suspend fun updateHistoryMarks(accountId: String, update: (MutableMap<String, LocalHistoryMark>) -> Unit) {
+        if (accountId.isBlank()) return
+        context.kemoDataStore.edit { values ->
+            val marks = historyMarks(values, accountId).toMutableMap()
+            update(marks)
+            if (marks.isEmpty()) values.remove(historyMarksKey(accountId))
+            else values[historyMarksKey(accountId)] = json.encodeToString(marks)
+        }
+    }
+
+    private fun historyMarksKey(accountId: String) = stringPreferencesKey("history_marks_$accountId")
+
+    private fun historyMarks(values: Preferences, accountId: String): Map<String, LocalHistoryMark> =
+        runCatching { json.decodeFromString<Map<String, LocalHistoryMark>>(values[historyMarksKey(accountId)] ?: "{}") }
+            .getOrDefault(emptyMap())
 
     private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         context.kemoDataStore.edit { it[key] = value }
@@ -265,6 +330,8 @@ class Prefs(private val context: Context) {
         private val ACCOUNT_CHAT_STATES = stringPreferencesKey("account_chat_states")
         private val LEGACY_CHAT_ACCOUNT = stringPreferencesKey("legacy_chat_account")
         private val AUTO_LOCK = intPreferencesKey("auto_lock_minutes")
+        private val WIDGET_ACCOUNT = stringPreferencesKey("widget_account")
+        private val WIDGET_SESSION = stringPreferencesKey("widget_session")
         private val WIDGET_PENDING = intPreferencesKey("widget_pending")
         private val WIDGET_LATEST = stringPreferencesKey("widget_latest")
         private val DOWNLOAD_DIRECTORY_URI = stringPreferencesKey("download_directory_uri")

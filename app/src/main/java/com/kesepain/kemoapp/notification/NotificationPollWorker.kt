@@ -19,24 +19,37 @@ import com.kesepain.kemoapp.KemoApp
 import com.kesepain.kemoapp.MainActivity
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.local.Prefs
+import com.kesepain.kemoapp.data.remote.BridgeBindingException
+import com.kesepain.kemoapp.data.remote.BridgeHttpException
 import com.kesepain.kemoapp.data.repo.KemoRepository
 import com.kesepain.kemoapp.ui.components.records
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class NotificationPollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val preferences = Prefs(applicationContext).snapshot()
-        if (!preferences.notifications || preferences.currentAccountId.isBlank()) return Result.success()
+        val prefs = Prefs(applicationContext)
+        val preferences = prefs.snapshot()
+        val accountId = preferences.currentAccountId
+        if (!preferences.notifications || accountId.isBlank()) return Result.success()
         val store = applicationContext.getSharedPreferences(
-            "$STORE:${preferences.currentAccountId}",
+            "$STORE:$accountId",
             Context.MODE_PRIVATE,
         )
         val initialized = store.getBoolean(INITIALIZED, false)
-        return runCatching {
+        return try {
             val repo = KemoRepository(applicationContext)
-            val plans = repo.taskPlans().records("plans", "task_plans", "items")
-            val crons = repo.cron().records("cron_tasks", "crons", "cron", "scheduled", "items")
-            val conversations = repo.conversations().records("sessions", "items")
+            val crons = repo.cron(accountId).records("cron_tasks", "crons", "cron", "scheduled", "items")
+            val conversations = repo.conversations(accountId = accountId).records("sessions", "items")
+            val plans = if (preferences.chatSessionId.isBlank()) emptyList() else {
+                try {
+                    repo.taskPlans(preferences.chatSessionId, accountId).records("plans", "task_plans", "items")
+                } catch (failure: BridgeHttpException) {
+                    if (failure.status !in listOf(403, 404)) throw failure
+                    emptyList()
+                }
+            }
+            if (prefs.snapshot().currentAccountId != accountId) return Result.success()
             val editor = store.edit()
 
             crons.forEach { cron ->
@@ -98,7 +111,11 @@ class NotificationPollWorker(context: Context, params: WorkerParameters) : Corou
             }
             editor.putBoolean(INITIALIZED, true).apply()
             Result.success()
-        }.getOrElse { Result.retry() }
+        } catch (_: BridgeBindingException) {
+            Result.success()
+        } catch (_: IOException) {
+            Result.retry()
+        }
     }
 
     private fun notify(key: String, title: String, text: String, channel: String, openTasks: Boolean) {
