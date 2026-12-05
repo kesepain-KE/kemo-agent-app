@@ -20,9 +20,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 
 @Composable
 fun AppSettingsScreen(downloadDirectoryUri: String, onDownloadDirectoryChanged: (String) -> Unit) {
+    val phone = LocalPhoneDesign.current
     val context = LocalContext.current
     val directoryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -40,7 +42,7 @@ fun AppSettingsScreen(downloadDirectoryUri: String, onDownloadDirectoryChanged: 
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { Text(stringResource(R.string.app_configuration), style = MaterialTheme.typography.headlineSmall) }
+        if (!phone) item { Text(stringResource(R.string.app_configuration), style = MaterialTheme.typography.headlineSmall) }
         item { PermissionCenterCard() }
         item {
             Card(

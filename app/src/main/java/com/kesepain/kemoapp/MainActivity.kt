@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -62,6 +63,8 @@ class MainActivity : FragmentActivity() {
             val dark = when (state.preferences.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
             val tone = runCatching { KemoTone.valueOf(state.preferences.tone) }.getOrDefault(KemoTone.Purple)
             val backgroundActive = state.preferences.themeBackgroundUri.isNotBlank()
+            val config = LocalConfiguration.current
+            val phoneDesign = config.smallestScreenWidthDp < 600 && config.screenWidthDp < 840
             var showSplash by rememberSaveable { mutableStateOf(true) }
             DisposableEffect(state.configured, state.unlocked) {
                 if (!state.configured || !state.unlocked) {
@@ -70,7 +73,7 @@ class MainActivity : FragmentActivity() {
                 onDispose { }
             }
             LaunchedEffect(Unit) { delay(650); showSplash = false }
-            KemoTheme(tone, dark, state.preferences.dynamicColor, backgroundActive) {
+            KemoTheme(tone, dark, state.preferences.dynamicColor, backgroundActive, phoneDesign) {
                 Box(Modifier.fillMaxSize()) {
                     AppBackground(
                         uriValue = state.preferences.themeBackgroundUri,
@@ -96,11 +99,9 @@ class MainActivity : FragmentActivity() {
                                 current = current,
                                 busy = state.busy,
                                 error = state.error,
-                                rememberedDeviceToken = state.rememberedDeviceToken,
-                                rememberedUserPassword = state.rememberedUserPassword,
-                                initiallyRememberCredentials = state.rememberCredentials,
                                 onConnect = viewModel::connect,
-                                onEnterDirectly = viewModel::enterAppDirectly,
+                                onExit = viewModel::enterAppDirectly,
+                                onCheck = { address, id, key -> viewModel.checkConnection(address, id, key, current?.id) },
                             )
                         }
                         !state.unlocked -> {

@@ -68,6 +68,7 @@ fun SafeMarkdown(
     streaming: Boolean,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    loadRemoteImages: Boolean = true,
     onCopied: () -> Unit = {},
 ) {
     var renderedContent by remember { mutableStateOf(content) }
@@ -131,7 +132,9 @@ fun SafeMarkdown(
             code = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
         )
     }
-    val imageTransformer = remember { NetworkMarkdownImageTransformer() }
+    val imageTransformer = remember(loadRemoteImages) {
+        if (loadRemoteImages) NetworkMarkdownImageTransformer() else NoRemoteMarkdownImages
+    }
     val components = remember(onCopied) {
         markdownComponents(
             codeFence = { model ->
@@ -278,6 +281,11 @@ private fun MarkdownCodeCard(
             }
         }
     }
+}
+
+private object NoRemoteMarkdownImages : ImageTransformer {
+    @Composable
+    override fun transform(link: String): ImageData? = null
 }
 
 private class NetworkMarkdownImageTransformer : ImageTransformer {

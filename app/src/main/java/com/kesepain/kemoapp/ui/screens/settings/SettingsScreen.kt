@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,8 @@ import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.local.AppPreferences
 import com.kesepain.kemoapp.ui.components.BusySwitch
 import com.kesepain.kemoapp.ui.theme.KemoTone
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.phoneAccent
 
 @Composable
 fun SettingsScreen(
@@ -50,6 +53,7 @@ fun SettingsScreen(
     onBackgroundChanged: (String, String) -> Unit,
     onResetTheme: () -> Unit,
 ) {
+    val phone = LocalPhoneDesign.current
     val context = LocalContext.current
     var languageExpanded by remember { mutableStateOf(false) }
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -64,7 +68,7 @@ fun SettingsScreen(
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(stringResource(R.string.theme_settings), style = MaterialTheme.typography.headlineSmall) }
+        if (!phone) item { Text(stringResource(R.string.theme_settings), style = MaterialTheme.typography.headlineSmall) }
         item {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -77,8 +81,10 @@ fun SettingsScreen(
                     Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         KemoTone.entries.forEach { tone ->
+                            val isWarm = LocalPhoneDesign.current && tone == KemoTone.Purple
+                            val seed = if (isWarm) phoneAccent(MaterialTheme.colorScheme.surface.luminance() < .5f) else tone.seed
                             Box(
-                                Modifier.size(38.dp).background(tone.seed, CircleShape).clickable { onTone(tone.name) },
+                                Modifier.size(38.dp).background(seed, CircleShape).clickable { onTone(tone.name) },
                                 contentAlignment = Alignment.Center,
                             ) { if (preferences.tone == tone.name) Text("✓", color = androidx.compose.ui.graphics.Color.White) }
                         }

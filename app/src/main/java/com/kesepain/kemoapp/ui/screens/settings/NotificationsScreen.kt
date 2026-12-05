@@ -15,12 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 import com.kesepain.kemoapp.ui.components.BusySwitch
 
 @Composable
 fun NotificationsScreen(enabled: Boolean, onEnabledChanged: (Boolean) -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(stringResource(R.string.notifications), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
+        if (!LocalPhoneDesign.current) Text(stringResource(R.string.notifications), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

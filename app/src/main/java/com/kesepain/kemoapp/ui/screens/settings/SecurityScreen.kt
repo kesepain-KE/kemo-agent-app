@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 import com.kesepain.kemoapp.security.BiometricHelper
 import com.kesepain.kemoapp.ui.components.BusySwitch
 import com.kesepain.kemoapp.ui.components.LoadingButton
@@ -38,6 +39,7 @@ fun SecurityScreen(
     onPasswordFailed: () -> Unit,
     onChangePassword: (String, String, (Boolean) -> Unit) -> Unit,
 ) {
+    val phone = LocalPhoneDesign.current
     val activity = LocalActivity.current as? FragmentActivity
     var oldPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
@@ -49,7 +51,7 @@ fun SecurityScreen(
     val authSubtitle = stringResource(R.string.security_auth_subtitle)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(stringResource(R.string.security), style = MaterialTheme.typography.headlineSmall) }
+        if (!phone) item { Text(stringResource(R.string.security), style = MaterialTheme.typography.headlineSmall) }
         item {
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
