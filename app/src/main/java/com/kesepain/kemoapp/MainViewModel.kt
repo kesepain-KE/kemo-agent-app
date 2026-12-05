@@ -46,8 +46,11 @@ import com.kesepain.kemoapp.data.stream.ChatRole
 import com.kesepain.kemoapp.data.stream.ChatUsageUi
 import com.kesepain.kemoapp.data.stream.GuidanceStatus
 import com.kesepain.kemoapp.data.stream.StreamEvent
-import com.kesepain.kemoapp.data.stream.ToolStatus
+import com.kesepain.kemoapp.data.stream.ChatContextUpdate
 import com.kesepain.kemoapp.data.stream.applyAssistantEvent
+import com.kesepain.kemoapp.data.stream.recordAssistantGuidance
+import com.kesepain.kemoapp.data.stream.sealUnconfirmed
+import com.kesepain.kemoapp.data.stream.withRunEvents
 import com.kesepain.kemoapp.data.stream.parseHistoryMessages
 import com.kesepain.kemoapp.device.DeviceActionCommand
 import com.kesepain.kemoapp.device.DeviceActionCoordinator
@@ -139,6 +142,7 @@ data class AppUiState(
     val cron: JsonElement? = null,
     val cronIssue: Int? = null,
     val status: JsonElement? = null,
+    val chatContext: ChatContextUpdate? = null,
     val expands: JsonElement? = null,
     val senses: JsonElement? = null,
     val expandsIssue: Int? = null,
@@ -314,6 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                             cron = null,
                             cronIssue = null,
                             status = null,
+                            chatContext = null,
                             expands = null,
                             senses = null,
                             expandsIssue = null,
@@ -455,7 +460,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         )
         _state.update {
             it.copy(
-                chatEntries = (it.chatEntries + entry).takeLast(100),
+                chatEntries = (it.chatEntries.map { item ->
+                    if (item.id == runId && !snapshot.chatStopping) item.recordAssistantGuidance(entryId) else item
+                } + entry.copy(processOwnerId = if (snapshot.chatStopping) "" else runId)).takeLast(100),
                 pendingChatAttachments = emptyList(),
                 guidanceSubmitting = !snapshot.chatStopping,
                 error = "",
@@ -687,12 +694,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                                         else -> entry.text
                                     },
                                     assistantFinal = entry.assistantFinal.takeUnless { failed || wasStopping },
-                                    tools = entry.tools.map { tool ->
-                                        if (tool.status == ToolStatus.RUNNING) tool.copy(
-                                            status = ToolStatus.FAILED,
-                                            elapsedMs = (finishedAt - tool.startedAtMs).coerceAtLeast(0),
-                                        ) else tool
-                                    },
+                                    tools = entry.tools.map { it.sealUnconfirmed(finishedAt) },
                                     usage = (entry.usage ?: ChatUsageUi()).copy(
                                         elapsedMs = entry.usage?.elapsedMs?.takeIf { it > 0 }
                                             ?: (finishedAt - entry.startedAtMs).coerceAtLeast(0),
@@ -749,16 +751,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun retryLastResponse(reasoningEffort: String) {
+        withdrawLastRound(R.string.feedback_regenerate_unavailable) { lastUser ->
+            startChat(lastUser.text, reasoningEffort, lastUser.attachments)
+        }
+    }
+
+    fun undoLastRound(onRestored: (String) -> Unit) {
+        if (!_state.value.chatSessionId.startsWith("app-") || _state.value.pendingChatAttachments.isNotEmpty()) return
+        withdrawLastRound(R.string.tablet_undo_unavailable) { lastUser ->
+            onRestored(lastUser.text)
+            loadStatusInternal()
+        }
+    }
+
+    private fun withdrawLastRound(failureMessage: Int, after: suspend (ChatEntry) -> Unit) {
         val snapshot = _state.value
         if (snapshot.streaming || snapshot.chatClosed || snapshot.chatAttachmentUploading) return
         val userIndex = snapshot.chatEntries.indexOfLast { it.role == ChatRole.USER }
         val lastUser = snapshot.chatEntries.getOrNull(userIndex)
         val sessionId = snapshot.chatSessionId
         if (userIndex < 0 || lastUser == null || lastUser.text.isBlank() || sessionId.isBlank()) {
-            emitMessage(R.string.feedback_regenerate_unavailable, UiMessageType.Info)
+            emitMessage(failureMessage, UiMessageType.Info)
             return
         }
-        launchBusy("conversation:mutation", failureMessage = R.string.feedback_regenerate_unavailable) {
+        launchBusy("conversation:mutation", failureMessage = failureMessage) {
             val request = accountRequestContext()
             val history = repo.conversationMessages(sessionId, accountId = request.accountId) as? JsonObject
             val pagination = history?.get("pagination") as? JsonObject
@@ -772,11 +788,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                     chatEntries = current.chatEntries.take(userIndex),
                     chatClosed = false,
                     pendingChatAttachments = lastUser.attachments,
+                    status = null,
+                    chatContext = null,
                     error = "",
                 )
             }
             persistChatNow()
-            startChat(lastUser.text, reasoningEffort, lastUser.attachments)
+            after(lastUser)
         }
     }
 
@@ -855,6 +873,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             }
             current.copy(
                 confirmedChatSessionId = if (confirmed) current.chatSessionId else current.confirmedChatSessionId,
+                chatContext = current.chatContext.withRunEvents(current.chatSessionId, events),
                 chatEntries = current.chatEntries.map { entry ->
                     if (entry.id != entryId) entry else events.fold(entry) { value, event -> value.applyAssistantEvent(event, now) }
                 },
@@ -993,6 +1012,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 // Clear it synchronously so the header and context sheet never
                 // display data from the discarded session.
                 status = null,
+                chatContext = null,
+                tasks = null,
                 error = "",
             )
         }
@@ -1052,7 +1073,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         _state.update {
             it.copy(
                 chatEntries = entries.takeLast(100), chatSessionId = sessionId, chatClosed = closed,
-                confirmedChatSessionId = sessionId, status = null, error = "",
+                confirmedChatSessionId = sessionId, status = null, chatContext = null, tasks = null, error = "",
             )
         }
         persistChatNow()
@@ -1131,6 +1152,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun loadTasks() = launchBusy("refresh:tasks") { loadTasksInternal() }
+    fun refreshTabletPlans() = viewModelScope.launch {
+        val request = accountRequestContext()
+        val sessionId = _state.value.chatSessionId
+        loadSessionPlans(request, sessionId)
+    }
     fun loadCron() = launchBusy("refresh:cron") { loadCronInternal(accountRequestContext()) }
     fun loadConversations(query: String, append: Boolean) {
         viewModelScope.launch { loadConversationsInternal(query, append) }
@@ -1146,6 +1172,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         if (isCurrentAccountRequest(request)) loadFileDirectory("upload", "", 1, refresh = true)
     }
     fun loadKnowledge() = launchBusy("refresh:knowledge") { loadKnowledgeInternal(accountRequestContext()) }
+
+    suspend fun readSkills(accountId: String): JsonElement = repo.skills(accountId)
+    suspend fun readTokenUsage(group: String, accountId: String): JsonElement = repo.tokenUsage(group, accountId)
+    suspend fun readArtifacts(accountId: String): JsonElement = repo.artifacts(accountId)
+
+    suspend fun revokeArtifact(id: String, accountId: String) {
+        repo.revokeArtifact(id, accountId)
+    }
 
     private suspend fun loadKnowledgeInternal(request: AccountRequestContext) {
         loadReference(request, { repo.knowledge(request.accountId) }) { value, issue ->
@@ -1316,6 +1350,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                     guidanceSubmitting = false,
                     chatStopping = false,
                     status = null,
+                    chatContext = null,
                     error = "",
                 )
             }
@@ -1357,6 +1392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 guidanceSubmitting = false,
                 chatStopping = false,
                 status = null,
+                chatContext = null,
                 error = "",
             )
         }
@@ -1541,12 +1577,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 chatEntries = current.chatEntries.map { entry ->
                     if (entry.id != runId) entry else entry.copy(
                         assistantFinal = entry.assistantFinal.takeIf { status == "completed" },
-                        tools = entry.tools.map { tool ->
-                            if (tool.status == ToolStatus.RUNNING) tool.copy(
-                                status = ToolStatus.FAILED,
-                                elapsedMs = (finishedAt - tool.startedAtMs).coerceAtLeast(0),
-                            ) else tool
-                        },
+                        tools = entry.tools.map { it.sealUnconfirmed(finishedAt) },
                         usage = (entry.usage ?: ChatUsageUi()).copy(
                             elapsedMs = entry.usage?.elapsedMs?.takeIf { it > 0 }
                                 ?: (finishedAt - entry.startedAtMs).coerceAtLeast(0),
@@ -1564,13 +1595,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     private suspend fun loadStatusForAccount(accountId: String, sessionId: String, expectedEpoch: Long) {
+        val contextAtRequest = _state.value.chatContext
         runCatching {
             repo.status(accountId = accountId, sessionId = sessionId, clientId = conversationClientId())
         }.onSuccess { value ->
             if (_state.value.preferences.currentAccountId == accountId && accountEpoch == expectedEpoch &&
                 _state.value.chatSessionId == sessionId
             ) {
-                applyAuthoritativeStatus(value, accountId, expectedEpoch)
+                applyAuthoritativeStatus(value, accountId, expectedEpoch, contextAtRequest)
             }
         }
     }
@@ -1579,12 +1611,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         value: JsonElement,
         accountId: String,
         expectedEpoch: Long,
+        contextAtRequest: ChatContextUpdate?,
     ) {
         if (_state.value.preferences.currentAccountId != accountId || accountEpoch != expectedEpoch) return
         val resolvedSessionId = statusSessionId(value)
         val currentSessionId = _state.value.chatSessionId
         if (resolvedSessionId.isBlank() || resolvedSessionId == currentSessionId) {
-            _state.update { it.copy(status = value, error = "") }
+            _state.update {
+                it.copy(
+                    status = value,
+                    chatContext = it.chatContext.takeIf { context -> it.streaming || context !== contextAtRequest },
+                    error = "",
+                )
+            }
             return
         }
         // Do not replace the session bound to a live bridge run with a status response.
@@ -1605,6 +1644,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 chatSessionId = resolvedSessionId,
                 chatClosed = false,
                 status = value,
+                chatContext = null,
                 error = "",
             )
         }
@@ -1729,10 +1769,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         }
     }
 
-    fun taskAction(id: String, action: String) = launchBusy("task:$id:$action", taskActionSuccessMessage(action)) {
-        repo.taskAction(id, action, _state.value.chatSessionId, _state.value.preferences.currentAccountId)
-        loadTasksInternal()
-    }
+    fun taskAction(id: String, action: String, sessionId: String, accountId: String) =
+        launchBusy("task:$id:$action", taskActionSuccessMessage(action)) {
+            val request = accountRequestContext()
+            if (request.accountId != accountId || _state.value.chatSessionId != sessionId) throw CancellationException()
+            repo.taskAction(id, action, sessionId, accountId)
+            loadSessionPlans(request, sessionId)
+        }
     fun createCron(rawJson: String) = launchBusy("cron:new", R.string.feedback_cron_saved) { repo.createCron(rawJson); loadTasksInternal() }
     fun updateCron(id: String, rawJson: String) = launchBusy("cron:$id", R.string.feedback_cron_saved) { repo.updateCron(id, rawJson); loadTasksInternal() }
     fun deleteCron(id: String) = launchBusy("cron:$id", R.string.feedback_cron_deleted) { repo.deleteCron(id); loadTasksInternal() }
@@ -1923,6 +1966,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
                 cron = null,
                 cronIssue = null,
                 status = null,
+                chatContext = null,
                 expands = null,
                 senses = null,
                 expandsIssue = null,
@@ -2087,14 +2131,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         val request = accountRequestContext()
         val sessionId = _state.value.chatSessionId
         launch { loadCronInternal(request) }
-        if (sessionId.isNotBlank()) launch {
-            loadValue(
-                requestContext = request,
-                block = { repo.taskPlans(sessionId, request.accountId) },
-                reducer = { plans -> if (chatSessionId == sessionId) copy(tasks = plans) else this },
-            )
-        }
+        launch { loadSessionPlans(request, sessionId) }
         Unit
+    }
+
+    private suspend fun loadSessionPlans(request: AccountRequestContext, sessionId: String) {
+        if (sessionId.isBlank() || !isCurrentAccountRequest(request)) return
+        loadValue(
+            requestContext = request,
+            block = { repo.taskPlans(sessionId, request.accountId) },
+            reducer = { plans -> if (chatSessionId == sessionId) copy(tasks = plans) else this },
+        )
     }
 
     private suspend fun loadCronInternal(request: AccountRequestContext) {
@@ -2106,6 +2153,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
     private suspend fun loadStatusInternal() {
         val requestContext = accountRequestContext()
         val sessionId = _state.value.chatSessionId
+        val contextAtRequest = _state.value.chatContext
         runCatching {
             repo.status(
                 accountId = requestContext.accountId,
@@ -2115,7 +2163,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
         }
             .onSuccess { value ->
                 if (isCurrentAccountRequest(requestContext) && _state.value.chatSessionId == sessionId) {
-                    applyAuthoritativeStatus(value, requestContext.accountId, requestContext.epoch)
+                    applyAuthoritativeStatus(value, requestContext.accountId, requestContext.epoch, contextAtRequest)
                 }
             }
             .onFailure {
@@ -2516,9 +2564,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application), D
             DeviceActionReporter.report(getApplication(), command, result)
             return
         }
+        val data = event.data as? JsonObject ?: JsonObject(emptyMap())
+        if (event.type.startsWith("task_plan") && data.notificationText("session_id") == _state.value.chatSessionId) {
+            refreshTabletPlans()
+        }
         if (!_state.value.preferences.notifications || event.type == "connected") return
         val context = getApplication<Application>()
-        val data = event.data as? JsonObject ?: JsonObject(emptyMap())
         val itemTitle = data.notificationText("title", "name", "task_id", "plan_id")
             .ifBlank { context.getString(R.string.app_name) }
         when {

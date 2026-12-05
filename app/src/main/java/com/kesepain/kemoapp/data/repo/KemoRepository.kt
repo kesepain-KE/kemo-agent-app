@@ -383,6 +383,10 @@ class KemoRepository(private val context: Context) {
     }
 
     suspend fun knowledge(accountId: String): JsonElement = call(accountId) { it.knowledge() }
+    suspend fun skills(accountId: String): JsonElement = call(accountId) { it.skills() }
+    suspend fun tokenUsage(group: String, accountId: String): JsonElement = call(accountId) { it.tokenUsage(group) }
+    suspend fun artifacts(accountId: String): JsonElement = call(accountId) { it.artifacts() }
+    suspend fun revokeArtifact(id: String, accountId: String): JsonElement = call(accountId) { it.revokeArtifact(id) }
 
     suspend fun previewFile(file: RemoteFile, accountId: String): FilePreviewPayload {
         var target: File? = null
@@ -422,7 +426,9 @@ class KemoRepository(private val context: Context) {
         val (account, bundle) = bundle(accountId)
         val path = scopedFilePath(file.area, account.boundUser, file.path)
         val url = bundle.baseUrl.newBuilder()
-        if (!preview && file.area == FileArea.Generated) {
+        if (file.grantId.isNotBlank()) {
+            url.addPathSegments("v1/artifacts").addPathSegment(file.grantId).addPathSegment("content")
+        } else if (!preview && file.area == FileArea.Generated) {
             val grant = (readJson(bundle.rest.fileGrant(path)).jsonObject["grant_id"] as? JsonPrimitive)?.contentOrNull
             require(!grant.isNullOrBlank()) { "missing artifact grant" }
             url.addPathSegments("v1/artifacts").addPathSegment(grant).addPathSegment("content")

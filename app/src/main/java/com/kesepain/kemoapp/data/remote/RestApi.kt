@@ -84,6 +84,12 @@ interface RestApi {
         @Query("path") path: String, @Body body: RequestBody,
     ): Response<ResponseBody>
     @GET("v1/knowledge") suspend fun knowledge(): Response<ResponseBody>
+    @GET("v1/skills") suspend fun skills(): Response<ResponseBody>
+    @GET("v1/artifacts") suspend fun artifacts(): Response<ResponseBody>
+    @POST("v1/artifacts/{id}/revoke") suspend fun revokeArtifact(@Path("id") id: String): Response<ResponseBody>
+    @GET("v1/token_usage") suspend fun tokenUsage(
+        @Query("group_by") group: String,
+    ): Response<ResponseBody>
     @GET("v1/models") suspend fun models(@Query("refresh") refresh: Boolean = false): Response<ResponseBody>
     @GET("v1/models/capabilities") suspend fun modelCapabilities(@Query("model") model: String, @Query("refresh") refresh: Boolean = false): Response<ResponseBody>
     @PUT("v1/provider/model") suspend fun setModel(@Body body: RequestBody): Response<ResponseBody>

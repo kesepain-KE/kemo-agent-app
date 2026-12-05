@@ -15,8 +15,9 @@ data class RemoteFile(
     val path: String,
     val name: String = path.substringAfterLast('/'),
     val workspacePath: String = "",
+    val grantId: String = "",
 ) {
-    val key: String get() = "${area.scope}:$path"
+    val key: String get() = if (grantId.isBlank()) "${area.scope}:$path" else "artifact:$grantId"
 }
 
 enum class FileChange(val wireName: String) { Copy("copy"), Rename("rename"), Trash("trash") }
@@ -32,9 +33,12 @@ internal fun scopedFilePath(area: FileArea, boundUser: String, path: String): St
     return if (area.knowledge) path else path.removePrefix("users/$boundUser/$directory/")
 }
 
-internal fun workspaceFilePath(root: String, path: String): String {
-    if (root.isBlank() || path.isBlank()) return ""
-    val value = "${root.trimEnd('/')}/$path"
-    if (value.any { it == '\\' || it == ':' } || value.split('/').any { it.isBlank() || it == "." || it == ".." }) return ""
+internal fun workspaceRelativePath(root: String, path: String): String {
+    if (root.isBlank()) return ""
+    val base = root.trimEnd('/')
+    val value = if (path.isEmpty()) base else "$base/$path"
+    if (value.any { it == '\\' || it == ':' || it.isISOControl() } ||
+        value.split('/').any { it.isBlank() || it == "." || it == ".." }
+    ) return ""
     return value
 }
