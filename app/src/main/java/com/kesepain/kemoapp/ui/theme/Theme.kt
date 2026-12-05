@@ -8,10 +8,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+
+internal val LocalKemoDarkTheme = staticCompositionLocalOf { false }
 
 @Composable
 fun KemoTheme(
@@ -20,6 +25,7 @@ fun KemoTheme(
     dynamicColor: Boolean = false,
     backgroundActive: Boolean = false,
     phoneDesign: Boolean = false,
+    tabletDesign: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
@@ -27,8 +33,9 @@ fun KemoTheme(
     val palette = if (dynamic) {
         if (darkTheme) dynamicDarkColorScheme(view.context) else dynamicLightColorScheme(view.context)
     } else kemoColorScheme(tone, darkTheme)
-    val baseScheme = if (phoneDesign) {
-        palette.phoneSurfaces(darkTheme, useDesignAccent = !dynamic && tone == KemoTone.Purple)
+    val kemoDesign = phoneDesign || tabletDesign
+    val baseScheme = if (kemoDesign) {
+        palette.kemoSurfaces(darkTheme, useDesignAccent = !dynamic && tone == KemoTone.Purple)
     } else palette
     val scheme = if (backgroundActive) {
         baseScheme.copy(
@@ -45,6 +52,9 @@ fun KemoTheme(
             tertiaryContainer = baseScheme.tertiaryContainer.copy(alpha = 0.76f),
         )
     } else baseScheme
+    val iconPalette = remember(view.context, LocalConfiguration.current, darkTheme, scheme.primary) {
+        KemoIconPalette(view.context, darkTheme, scheme.primary)
+    }
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
@@ -56,10 +66,15 @@ fun KemoTheme(
             }
         }
     }
-    CompositionLocalProvider(LocalPhoneDesign provides phoneDesign) {
+    CompositionLocalProvider(
+        LocalTabletDesign provides tabletDesign,
+        LocalKemoDesign provides kemoDesign,
+        LocalKemoDarkTheme provides darkTheme,
+        LocalKemoIconPalette provides iconPalette,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = if (phoneDesign) phoneTypography(darkTheme) else KemoTypography,
+            typography = if (kemoDesign) kemoDesignTypography(darkTheme) else KemoTypography,
             shapes = KemoShapes,
             content = content,
         )

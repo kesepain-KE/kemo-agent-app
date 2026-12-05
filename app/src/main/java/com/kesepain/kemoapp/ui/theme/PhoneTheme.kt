@@ -6,11 +6,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 
-internal val LocalPhoneDesign = staticCompositionLocalOf { false }
+internal val LocalTabletDesign = staticCompositionLocalOf { false }
+internal val LocalKemoDesign = staticCompositionLocalOf { false }
 
 internal fun phoneAccent(dark: Boolean): Color = if (dark) Color(0xFFD97757) else Color(0xFFC96442)
 
-internal fun ColorScheme.phoneSurfaces(dark: Boolean, useDesignAccent: Boolean): ColorScheme {
+internal fun ColorScheme.kemoSurfaces(dark: Boolean, useDesignAccent: Boolean): ColorScheme {
     val canvas = if (dark) Color(0xFF0B0B0B) else Color(0xFFFAF9F6)
     val low = if (dark) Color(0xFF151515) else Color(0xFFF3F1EC)
     val raised = if (dark) Color(0xFF1A1A19) else Color.White
@@ -53,7 +54,7 @@ internal fun ColorScheme.phoneSurfaces(dark: Boolean, useDesignAccent: Boolean):
     )
 }
 
-internal fun phoneTypography(dark: Boolean) = with(KemoTypography) {
+internal fun kemoDesignTypography(dark: Boolean) = with(KemoTypography) {
     fun TextStyle.adjust(tnum: Boolean = false): TextStyle = copy(
         fontWeight = if (dark) fontWeight?.let { FontWeight((it.weight - 40).coerceAtLeast(100)) } else fontWeight,
         fontFeatureSettings = if (tnum) "tnum" else fontFeatureSettings,

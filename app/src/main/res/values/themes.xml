@@ -6,4 +6,5 @@
         <item name="android:navigationBarColor">#F5F5F5</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="Theme.KemoDeviceAction" parent="@style/Theme.KemoApp" />
 </resources>

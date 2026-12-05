@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.KemoDeviceAction" parent="@android:style/Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
+</resources>
