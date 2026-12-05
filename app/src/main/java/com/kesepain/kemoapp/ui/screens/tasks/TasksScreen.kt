@@ -15,23 +15,43 @@ import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.PlanCard
 import com.kesepain.kemoapp.ui.components.PlanStepUi
+import com.kesepain.kemoapp.ui.components.ScheduledTask
 import com.kesepain.kemoapp.ui.components.SectionHeader
 import com.kesepain.kemoapp.ui.components.pretty
 import com.kesepain.kemoapp.ui.components.records
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 import kotlinx.serialization.json.JsonElement
 
 @Composable
-fun TasksScreen(tasks: JsonElement?, cron: JsonElement?, pendingKeys: Set<String>, onRefresh: () -> Unit) {
+internal fun TasksScreen(
+    tasks: JsonElement?,
+    cron: JsonElement?,
+    pendingKeys: Set<String>,
+    onRefresh: () -> Unit,
+    readCron: suspend (String) -> JsonElement,
+    showPlans: Boolean = true,
+    showScheduled: Boolean = true,
+    canRefresh: Boolean = true,
+    cronIssue: Int? = null,
+    sectionCard: (@Composable () -> Unit)? = null,
+) {
     val plans = tasks.records("plans", "task_plans", "items").filter { it.text("plan_id", "id").isNotBlank() }
-    val cronItems = cron.records("cron_tasks", "crons", "cron", "scheduled", "items").filter { it.text("task_id", "id").isNotBlank() }
+    val cronItems = cron.records("cron_tasks").mapNotNull(ScheduledTask::fromSummary).distinctBy(ScheduledTask::id)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SectionHeader(stringResource(R.string.tasks_title)) { LoadingOutlinedButton(onClick = onRefresh, loading = "refresh:tasks" in pendingKeys) { Text(stringResource(R.string.refresh)) } } }
-        if (plans.isEmpty()) item { IllustratedEmptyState(stringResource(R.string.no_tasks)) }
-        items(plans, key = { it.text("plan_id", "id") }) { plan ->
+        if (sectionCard != null) item { sectionCard() }
+        item {
+            SectionHeader(stringResource(if (showPlans) R.string.tasks_title else R.string.cron_title)) {
+                if (canRefresh) LoadingOutlinedButton(onClick = onRefresh, loading = ("refresh:tasks" in pendingKeys || !showPlans && "refresh:cron" in pendingKeys)) { Text(stringResource(R.string.refresh)) }
+            }
+        }
+        if (showPlans && plans.isEmpty()) item {
+            IllustratedEmptyState(stringResource(if (LocalPhoneDesign.current && tasks == null) R.string.phone_data_waiting else R.string.no_tasks))
+        }
+        if (showPlans) items(plans, key = { "plan:${it.text("plan_id", "id")}" }) { plan ->
             val steps = plan.children("steps", "items").map { step ->
                 PlanStepUi(
                     step.text("title", "name", "description"),
@@ -53,19 +73,14 @@ fun TasksScreen(tasks: JsonElement?, cron: JsonElement?, pendingKeys: Set<String
             )
         }
 
-        item { SectionHeader(stringResource(R.string.cron_title)) }
-        if (cronItems.isEmpty()) item { IllustratedEmptyState(stringResource(R.string.no_scheduled_tasks)) }
-        items(cronItems, key = { it.text("task_id", "id") }) { item ->
-            CronTaskCard(
-                id = item.text("task_id", "id"),
-                title = item.text("title", "name").ifBlank { item.text("task_id", "id") },
-                type = item.text("type", "schedule_type", "kind"),
-                schedule = item.text("schedule", "cron", "interval", "time"),
-                nextRun = item.text("next_run", "next_run_at", "next"),
-                enabled = item.boolean("enabled", "active") ?: true,
-                status = item.text("last_state", "status", "state"),
-                details = item.raw().pretty(),
-            )
+        if (showPlans && showScheduled) item { SectionHeader(stringResource(R.string.cron_title)) }
+        if (showScheduled && cronIssue != null) item {
+            Text(stringResource(cronIssue))
+        } else if (showScheduled && cronItems.isEmpty()) item {
+            IllustratedEmptyState(stringResource(if (cron == null) R.string.phone_data_waiting else R.string.no_scheduled_tasks))
+        }
+        if (showScheduled) items(cronItems, key = { "cron:${it.id}" }) { item ->
+            CronTaskCard(item, readCron = readCron, available = canRefresh)
         }
     }
 }

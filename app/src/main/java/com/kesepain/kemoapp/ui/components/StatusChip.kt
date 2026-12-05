@@ -27,6 +27,7 @@ fun StatusChip(status: String, modifier: Modifier = Modifier) {
         normalized in setOf("running", "active", "processing") -> stringResource(R.string.filter_running)
         normalized in setOf("failed", "error", "offline", "aborted") -> stringResource(R.string.filter_failed)
         normalized in setOf("pending", "waiting", "approved", "awaiting_approval") -> stringResource(R.string.filter_pending)
+        normalized == "paused" -> stringResource(R.string.status_paused)
         normalized == "enabled" -> stringResource(R.string.enabled)
         normalized == "disabled" -> stringResource(R.string.disabled)
         else -> status.ifBlank { "—" }

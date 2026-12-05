@@ -22,6 +22,7 @@ import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.ui.components.JsonCard
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.SectionHeader
+import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -31,14 +32,13 @@ import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
-fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit) {
+fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit, canRefresh: Boolean = true) {
     val root = value as? JsonObject
     val health = root.obj("health")
     val overview = root.obj("overview")
     val runtime = root.obj("runtime")
     val runtimeApi = runtime.obj("api")
     val runtimeContext = runtime.obj("context")
-    val runtimeTokens = runtime.obj("tokens")
     val overviewProvider = overview.obj("provider")
     val overviewContext = overview.obj("context")
     val overviewWindowTokens = overview.obj("context_window").obj("tokens")
@@ -62,7 +62,11 @@ fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SectionHeader(stringResource(R.string.status_title)) { LoadingOutlinedButton(onClick = onRefresh, loading = refreshing) { Text(stringResource(R.string.refresh)) } } }
+        item {
+            SectionHeader(stringResource(R.string.status_title)) {
+                if (canRefresh) LoadingOutlinedButton(onClick = onRefresh, loading = refreshing) { Text(stringResource(R.string.refresh)) }
+            }
+        }
         item {
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .62f))) {
                 Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -92,16 +96,7 @@ fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit
                 StatusRow(stringResource(R.string.reasoning_effort), effort.ifBlank { "—" })
             }
         }
-        item {
-            StatusPanel(stringResource(R.string.status_token_panel)) {
-                StatusRow(stringResource(R.string.status_token_total), formatCount(runtimeTokens.number("total_tokens")))
-                StatusRow(stringResource(R.string.status_token_sent), formatCount(runtimeTokens.number("sent_tokens")))
-                StatusRow(stringResource(R.string.status_token_received), formatCount(runtimeTokens.number("received_tokens")))
-                StatusRow(stringResource(R.string.status_token_cached), formatCount(runtimeTokens.number("cached_tokens")))
-                StatusRow(stringResource(R.string.status_cache_rate), stringResource(R.string.status_percent_value, runtimeTokens.decimal("cache_rate") ?: 0.0))
-                StatusRow(stringResource(R.string.status_request_count), formatCount(runtimeTokens.number("request_count")))
-            }
-        }
+        item { TokenUsagePanel(value) }
         item {
             StatusPanel(stringResource(R.string.status_other_panel)) {
                 StatusRow(stringResource(R.string.status_current_user), user.ifBlank { "—" })
@@ -113,11 +108,41 @@ fun StatusScreen(value: JsonElement?, refreshing: Boolean, onRefresh: () -> Unit
 }
 
 @Composable
+internal fun TokenUsagePanel(value: JsonElement?, showMissing: Boolean = false) {
+    val tokens = (value as? JsonObject).obj("runtime").obj("tokens")
+    val missing = stringResource(R.string.context_data_unavailable)
+    fun count(key: String): String = if (showMissing && tokens.decimal(key) == null) missing else formatCount(tokens.number(key))
+    val cacheRate = tokens.decimal("cache_rate")
+    StatusPanel(stringResource(R.string.status_token_panel)) {
+        if (showMissing && tokens.isNullOrEmpty()) {
+            Text(
+                stringResource(R.string.phone_usage_waiting),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            StatusRow(stringResource(R.string.status_token_total), count("total_tokens"))
+            StatusRow(stringResource(R.string.status_token_sent), count("sent_tokens"))
+            StatusRow(stringResource(R.string.status_token_received), count("received_tokens"))
+            StatusRow(stringResource(R.string.status_token_cached), count("cached_tokens"))
+            StatusRow(
+                stringResource(R.string.status_cache_rate),
+                if (cacheRate == null && showMissing) missing else stringResource(R.string.status_percent_value, cacheRate ?: 0.0),
+            )
+            StatusRow(stringResource(R.string.status_request_count), count("request_count"))
+        }
+    }
+}
+
+@Composable
 private fun StatusPanel(title: String, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(
+            containerColor = if (LocalPhoneDesign.current) MaterialTheme.colorScheme.surfaceContainer
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
