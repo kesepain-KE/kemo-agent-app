@@ -14,12 +14,8 @@ data class AccountTransferPayload(
     val formatVersion: Int = AccountTransferCodec.FORMAT_VERSION,
     val displayName: String,
     val baseUrl: String,
-    val username: String,
-    val deviceToken: String = "",
-    val userPassword: String = "",
-    val sessionToken: String = "",
-    val sessionExpiresAt: Long = 0L,
-    val exportedAt: Long,
+    val peerId: String,
+    val connectionKey: String,
 )
 
 /**
@@ -31,7 +27,7 @@ data class AccountTransferPayload(
  * plaintext metadata.
  */
 object AccountTransferCodec {
-    const val FORMAT_VERSION = 1
+    const val FORMAT_VERSION = 2
     const val MIME_TYPE = "application/vnd.kemo.account"
     const val FILE_EXTENSION = "kemoaccount"
     const val MIN_PASSWORD_LENGTH = 8
@@ -42,11 +38,14 @@ object AccountTransferCodec {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
-    private val MAGIC = "KEMOACC1".toByteArray(Charsets.US_ASCII)
+    private val MAGIC = "KEMOACC2".toByteArray(Charsets.US_ASCII)
+    private val LEGACY_MAGIC = "KEMOACC1".toByteArray(Charsets.US_ASCII)
     private val json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true
     }
+
+    class UnsupportedFormat : IllegalArgumentException("unsupported account file format")
 
     fun encrypt(payload: AccountTransferPayload, password: CharArray): ByteArray {
         require(password.size >= MIN_PASSWORD_LENGTH) { "transfer password is too short" }
@@ -69,6 +68,7 @@ object AccountTransferCodec {
         require(password.isNotEmpty()) { "transfer password is required" }
         require(fileBytes.size in MIN_FILE_BYTES..MAX_FILE_BYTES) { "invalid account file size" }
         val magic = fileBytes.copyOfRange(0, MAGIC.size)
+        if (magic.contentEquals(LEGACY_MAGIC)) throw UnsupportedFormat()
         require(magic.contentEquals(MAGIC)) { "invalid account file header" }
         val saltStart = MAGIC.size
         val ivStart = saltStart + SALT_BYTES
@@ -82,7 +82,7 @@ object AccountTransferCodec {
         val plaintext = cipher.doFinal(ciphertext)
         return try {
             json.decodeFromString(AccountTransferPayload.serializer(), plaintext.toString(Charsets.UTF_8)).also {
-                require(it.formatVersion == FORMAT_VERSION) { "unsupported account format" }
+                if (it.formatVersion != FORMAT_VERSION) throw UnsupportedFormat()
             }
         } finally {
             plaintext.fill(0)

@@ -10,12 +10,8 @@ class AccountTransferCodecTest {
     private val payload = AccountTransferPayload(
         displayName = "Desk agent",
         baseUrl = "https://kemo.example:8742",
-        username = "kesepain",
-        deviceToken = "device-secret-token",
-        userPassword = "user-secret-password",
-        sessionToken = "session-secret-token",
-        sessionExpiresAt = 1_900_000_000L,
-        exportedAt = 1_786_435_200L,
+        peerId = "7e45c24c-9b3b-4cc3-8e30-e57b4a820f6d",
+        connectionKey = "kb_dev_test_fixture",
     )
 
     @Test
@@ -23,8 +19,8 @@ class AccountTransferCodecTest {
         val password = "portable-password".toCharArray()
         val encrypted = AccountTransferCodec.encrypt(payload, password)
 
-        assertFalse(encrypted.toString(Charsets.ISO_8859_1).contains(payload.username))
-        assertFalse(encrypted.toString(Charsets.ISO_8859_1).contains(payload.deviceToken))
+        assertFalse(encrypted.toString(Charsets.ISO_8859_1).contains(payload.peerId))
+        assertFalse(encrypted.toString(Charsets.ISO_8859_1).contains(payload.connectionKey))
         assertEquals(payload, AccountTransferCodec.decrypt(encrypted, password))
     }
 
@@ -34,6 +30,15 @@ class AccountTransferCodecTest {
 
         assertThrows(Exception::class.java) {
             AccountTransferCodec.decrypt(encrypted, "wrong-password".toCharArray())
+        }
+    }
+
+    @Test
+    fun legacyAccountFileIsNotImported() {
+        val bytes = ByteArray(100)
+        "KEMOACC1".toByteArray(Charsets.US_ASCII).copyInto(bytes)
+        assertThrows(AccountTransferCodec.UnsupportedFormat::class.java) {
+            AccountTransferCodec.decrypt(bytes, "portable-password".toCharArray())
         }
     }
 

@@ -16,33 +16,15 @@ import javax.crypto.spec.GCMParameterSpec
 
 class SecureStore(private val context: Context) {
     suspend fun put(accountId: String, name: String, value: String) {
-        context.kemoDataStore.edit { it[stringPreferencesKey(key(accountId, name))] = encrypt(value) }
+        context.kemoDataStore.edit { it[preferenceKey(accountId, name)] = encrypt(value) }
     }
 
     suspend fun get(accountId: String, name: String): String {
-        val encoded = context.kemoDataStore.data.map { it[stringPreferencesKey(key(accountId, name))].orEmpty() }.first()
+        val encoded = context.kemoDataStore.data.map { it[preferenceKey(accountId, name)].orEmpty() }.first()
         return if (encoded.isBlank()) "" else runCatching { decrypt(encoded) }.getOrDefault("")
     }
 
-    suspend fun clear(accountId: String, name: String) {
-        context.kemoDataStore.edit { it.remove(stringPreferencesKey(key(accountId, name))) }
-    }
-
-    suspend fun update(accountId: String, values: Map<String, String>, remove: Set<String> = emptySet()) {
-        val encrypted = values.mapValues { (_, value) -> encrypt(value) }
-        context.kemoDataStore.edit { preferences ->
-            remove.forEach { name -> preferences.remove(stringPreferencesKey(key(accountId, name))) }
-            encrypted.forEach { (name, value) -> preferences[stringPreferencesKey(key(accountId, name))] = value }
-        }
-    }
-
-    suspend fun clear(accountId: String, names: Collection<String>) {
-        context.kemoDataStore.edit { preferences ->
-            names.forEach { name -> preferences.remove(stringPreferencesKey(key(accountId, name))) }
-        }
-    }
-
-    private fun encrypt(value: String): String {
+    internal fun encrypt(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
@@ -71,17 +53,12 @@ class SecureStore(private val context: Context) {
         return generator.generateKey()
     }
 
-    private fun key(accountId: String, name: String) = "secure_${accountId}_${name}"
-
     companion object {
         private const val ALIAS = "kemo_app_secure_store"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val DEVICE_TOKEN = "device_token"
-        const val USER_PASSWORD = "user_password"
-        const val SESSION_TOKEN = "session_token"
-        const val SESSION_EXPIRES_AT = "session_expires_at"
-        const val REMEMBER_CREDENTIALS = "remember_credentials"
-        const val CREDENTIALS_EXPIRE_AT = "credentials_expire_at"
+        internal fun accountPrefix(accountId: String) = "secure_${accountId}_"
+        internal fun preferenceKey(accountId: String, name: String) = stringPreferencesKey(accountPrefix(accountId) + name)
+        const val CONNECTION_KEY = "connection_key"
         const val APP_PASSWORD_HASH = "app_password_hash"
     }
 }
