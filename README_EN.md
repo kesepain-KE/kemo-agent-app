@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-1.1.8-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.0.0-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -47,7 +47,7 @@ It is the Android companion of the kemo ecosystem. After connecting to your depl
 | Task progress | Review task plans, approve, pause, or abort steps; a home-screen widget keeps pending work visible |
 | Quick checks | See whether the Kemo service is online, along with metrics such as sessions, queue, cache, and context |
 | File exchange | Browse the workspace, upload files, download agent-generated results, and preview common formats |
-| Capability management | Enable or disable extension and perception modules and inspect injected perception data |
+| Capability management | Inspect registered extensions, perception sources, and injected data |
 | Configuration | Edit agent configuration on the phone, consistent with the web interface: models, provider, whitelists, and injection policies |
 | Account switching | Save multiple connection accounts and switch between different agents or gateways at any time |
 | Security | Unlock with biometrics or device credentials; an App password and automatic background lock protect your sessions |
@@ -58,11 +58,11 @@ These capabilities are not scattered features. They are different sides of the s
 
 ## Connection: a reliable bridge
 
-kemo-agent-app connects to your deployed kemo-agent through the bridge service. The connection page performs two-level authentication: a device token and a user account password.
+kemo-agent-app uses the Kemo Bridge 2.1.0 mobile binding protocol. Each account uses a bridge URL, phone binding UUID, and connection key. The bridge assigns the bound user. Legacy logins and older exported account files are no longer supported.
 
-- Credentials can be remembered, encrypted with the Android Keystore, for up to 7 days;
-- Multiple accounts can coexist and be switched at any time from the Profile tab;
-- An optional App password acts as the first line of defense when opening the app.
+- Android Keystore protects the saved connection key. The app revalidates it at launch and after switching accounts. If you rotate the key for a binding, edit the saved account and reconnect.
+- Accounts without a new binding stay in the list. Edit the original account with a phone binding for the same bridge and user to keep its chats. A different address or UUID is saved as a separate account.
+- The local unlock password under Security is separate from bridge authentication. Encrypted exports contain the binding key, not chats or the unlock password. Issue separate bindings for different phones.
 
 ---
 
@@ -75,9 +75,9 @@ The chat screen is organized around real conversations rather than a single inpu
 - Markdown rendering with clear code blocks, lists, and quotes;
 - Reasoning and tool calls (arguments, results, success or failure) are shown so the agent's actions stay understandable;
 - Token usage, cache hits, and response time are displayed;
-- Conversation history can be saved, switched, and deleted; clearing also discards the active server-side session and resets its context, while manual context compression remains available;
+- Search, paginate, rename, and delete app conversations with confirmation. Pins and favorites are stored per account on this device only, not synced to the web or another device;
 - Attachments can be added and handed to the agent;
-- Frequent actions (clear conversation, save history, compress context, save and start a new one) are grouped into quick actions.
+- On phones, type `/` in the message field to show the command picker above it. Choose `/new`, `/save`, `/clear`, `/compress`, or `/retry`. Clearing requires confirmation; recognized commands are not sent to the model.
 
 ---
 
@@ -87,7 +87,7 @@ The tasks screen covers both task plans and scheduled tasks:
 
 - Task plans can be filtered by status (pending, running, completed, failed) with step progress shown;
 - Approve, pause, resume, or abort to keep control of the pace;
-- Scheduled tasks can be reviewed and edited with clear scheduling parameters;
+- Scheduled tasks are read-only on the mobile workbench. Open a user task to read its instructions; system maintenance tasks show only a summary;
 - A home-screen widget shows pending approvals and the latest task, tapping through to the tasks screen;
 - The `kemo://task` deep link opens the task screen from any entry point.
 
@@ -98,19 +98,18 @@ The tasks screen covers both task plans and scheduled tasks:
 The files screen separates uploaded files from agent-generated files:
 
 - Browse server workspace directories at any depth;
-- Upload local files, download or delete remote files;
+- Upload to the server's upload root. The file menu copies workspace-relative paths and downloads original files. Personal knowledge, uploaded files, and device-authorized artifacts can be copied, renamed, or moved to trash;
 - Common formats are previewed inside the app; files that cannot be parsed are downloaded and opened by compatible system apps;
 - The download location can be customized or reset to the system default.
 
 ---
 
-## Extensions and perception: capability switches at hand
+## Extensions and perception: inspect sources and injection
 
 The extensions screen lists the currently available extension and perception modules:
 
-- View module names, scopes, and enabled states;
-- Turn modules on or off (whitelist) and adjust injection policies directly;
-- Inspect perception sources and injected data to see what the agent is "seeing".
+- Registered modules stay visible even when their data is not injected;
+- Open a card to see available health, collection interval, and injected content. The app does not change module configuration here.
 
 ---
 
@@ -162,13 +161,25 @@ CI verifies that Gradle, the localized version resources, both READMEs, the GitH
 manifest all report the same version. See [`docs/RELEASING.md`](docs/RELEASING.md) for the complete
 release contract.
 
+### Phone workbench
+
+Under Settings & status, open Manage accounts to check the connection or to switch, add, edit, delete, import, or export an account. Theme, notifications, security, app configuration, and version information open directly from the tab.
+
+Once the framework confirms a final reply, the app folds the turn's reasoning, interim text, and tool calls. Tap the Kemo avatar at the left of the reply to expand the process, or tap the up chevron to fold it again. The final reply stays visible.
+
+Use the chat drawer to open scheduled tasks, runtime status, extensions and perception, or knowledge. Registered extensions and perception sources stay visible whether or not they have injected content.
+
+Browse personal, shared, and global knowledge roots. Shared and global knowledge are read-only. Knowledge and file screens share in-app previews for paged PDFs, Markdown, text, images, audio, and video. Word, PowerPoint, and Excel require LibreOffice on the framework host to produce PDF previews. Download still saves the original file.
+
+Framework version details, scheduled task instructions, perception, history renaming, and file operations require Kemo Bridge to expose the corresponding routes. The account form and current instance card can verify bridge binding and upstream reachability separately. The phone channel does not read memory.
+
 ### Connect your agent
 
 1. Install and open the app;
-2. On the connection screen, enter the bridge service address (the emulator default for the host machine is `http://10.0.2.2:8742`), the device token, username, and password;
-3. After connecting, you can start chatting and managing tasks.
+2. In the Kemo Bridge console, open Local bindings → Mobile channel → Bind phone and issue a phone binding UUID and connection key for the target user;
+3. Enter the bridge URL and matching credentials in the app, then tap Connect and save. Use HTTPS for connections over the public internet.
 
-> You will need to deploy and run [kemo-agent](https://github.com/kesepain-KE/kemo-agent) and the [kemo-adapter-api](https://github.com/kesepain-KE/kemo-adapter-api) gateway first, and configure an account and device token.
+> Deploy and start [kemo-agent](https://github.com/kesepain-KE/kemo-agent) and the Kemo Bridge extension first. Do not use the instance UUID from Overview or credentials for external agents.
 
 ---
 
@@ -188,7 +199,9 @@ No matter which entry point you use, it connects to the same agent, the same his
 
 ## Current status
 
-Current version: `1.1.8` (versionCode 10)
+Current version: `2.0.0` (versionCode 11)
+
+`2.0.0` redesigns the phone workbench and uses the phone binding UUID and connection key issued by Kemo Bridge 2.1.0. Legacy sign-in and account export files are no longer supported. Tap the assistant avatar to expand a completed reply’s folded process, or type `/` to open chat commands. Conversation history gains renaming and deletion, with favorites and pins stored on the device. Knowledge is browsed by folder and shares document and media previews with Files. Scheduled tasks show their instructions, and extensions and perception sources show whether they injected content.
 
 `1.1.8` focuses on offline multi-account switching and run isolation. When a LAN account still owns a remote run but the phone has left that network, the App now explains the state and lets the user force-switch to another account; confirmation detaches only the local viewer and never cancels the bridge-owned run. Chat history, session IDs, active run IDs, streaming requests, run snapshots, WebSockets, and media caches are account-scoped, so late callbacks from the old account cannot contaminate the new one; returning to the old account can resume the run from the bridge snapshot. This release also scopes queued guidance per account, protects rapid consecutive switches, and adds offline-switch contract coverage.
 
@@ -245,7 +258,7 @@ kemo-agent-app is not an island. It is the mobile entrance to the Kemo ecosystem
   The core agent framework this app connects to: a local multi-user Agent Runtime with conversation, memory, tasks, knowledge, extensions, and perception.
 
 - [kemo-adapter-api](https://github.com/kesepain-KE/kemo-adapter-api)
-  Kemo Provider Gateway: unified multi-provider model discovery, streaming responses, tool calls, capability declarations, multimodal assets, and token metering; kemo-agent-app bridges through it with two-level authentication.
+  Kemo Provider Gateway: unified multi-provider model discovery, streaming responses, tool calls, capability declarations, multimodal assets, and token metering; Mobile clients connect through the Kemo Bridge extension in the framework.
 
 - [kemo-graph](https://github.com/kesepain-KE/kemo-graph)
   A knowledge-graph and RAG retrieval project that can be attached to kemo-agent as an external document station: after registering a document library, you query, sync, and maintain it on demand through `expand_call`, without replacing the framework's built-in knowledge base or memory.

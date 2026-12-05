@@ -2,10 +2,10 @@
 
 `app/build.gradle.kts` 是 App 版本的唯一源头：
 
-- `versionName` 必须使用完整 SemVer，例如 `1.1.8`；
+- `versionName` 必须使用完整 SemVer，例如 `2.0.0`；
 - `versionCode` 必须是正整数，每次对外发布新的 APK 时递增；
-- GitHub Release 标签使用 `kemo-v{versionName}`，例如 `kemo-v1.1.8`；版本检查器也兼容
-  `v1.1.8` 形式的简写标签。
+- GitHub Release 标签使用 `kemo-v{versionName}`，例如 `kemo-v2.0.0`；版本检查器也兼容
+  `v2.0.0` 形式的简写标签。
 
 发布前还必须同步以下可见版本信息：
 
@@ -19,7 +19,7 @@
 仅检查源码、文档、中英文资源与更新仓库地址：
 
 ```powershell
-python scripts/release_contract.py --expected-tag kemo-v1.1.8
+python scripts/release_contract.py --expected-tag kemo-v2.0.0
 ```
 
 构建并检查 APK 输出元数据：
@@ -27,7 +27,7 @@ python scripts/release_contract.py --expected-tag kemo-v1.1.8
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
 python scripts/release_contract.py `
-  --expected-tag kemo-v1.1.8 `
+  --expected-tag kemo-v2.0.0 `
   --metadata app/build/outputs/apk/debug/output-metadata.json
 ```
 
