@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 @Serializable enum class ChatRole { USER, ASSISTANT, GUIDANCE }
-@Serializable enum class ToolStatus { RUNNING, SUCCESS, FAILED }
+@Serializable enum class ToolStatus { RUNNING, SUCCESS, FAILED, CANCELLED, STILL_RUNNING, HANDED_OFF }
 @Serializable enum class GuidanceStatus { SUBMITTING, ACCEPTED, QUEUED, COMPLETED, ERROR }
 
 @Serializable
@@ -23,7 +23,10 @@ data class ToolCallUi(
     val resultPreview: String = "",
     val startedAtMs: Long = 0,
     val elapsedMs: Long = 0,
-)
+    val executionId: String = "",
+) {
+    internal val key: String get() = executionId.ifBlank { callId }
+}
 
 @Serializable
 data class ChatUsageUi(
@@ -73,6 +76,7 @@ data class ChatEntry(
     val startedAtMs: Long = 0,
     val assistantParts: List<AssistantPart> = emptyList(),
     val assistantFinal: AssistantFinal? = null,
+    val processOwnerId: String = "",
 )
 
 sealed interface StreamEvent {
@@ -89,15 +93,18 @@ sealed interface StreamEvent {
         val requestId: String = "",
     ) : StreamEvent
     data class ToolStart(val call: ToolCallUi) : StreamEvent
-    data class ToolEnd(val callId: String, val status: ToolStatus, val resultPreview: String, val elapsedMs: Long = 0) : StreamEvent
+    data class ToolEnd(val call: ToolCallUi) : StreamEvent
     data class Media(val value: ChatMediaUi) : StreamEvent
-    data class Usage(val value: ChatUsageUi) : StreamEvent
+    data class ContextWindow(val snapshot: JsonObject) : StreamEvent
+    data class Usage(val value: ChatUsageUi?, val sessionCacheHitRate: JsonPrimitive? = null) : StreamEvent
+    data object RetryBoundary : StreamEvent
     data class Error(val message: String) : StreamEvent
     data class Done(
         val value: ChatUsageUi?,
         val status: String = "",
         val finalText: String = "",
         val finalItemIds: Set<String> = emptySet(),
+        val liveTools: Set<String> = emptySet(),
     ) : StreamEvent
 }
 
@@ -113,6 +120,7 @@ class ChatStreamParser {
         val root = runCatching { ApiClient.json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
         val nested = root["data"] as? JsonObject
         val eventRoot = nested ?: root
+        val metadata = (eventRoot["metadata"] ?: root["metadata"]) as? JsonObject
         return when (root.text("type", "event").ifBlank { eventRoot.text("type", "event") }) {
             "reasoning_delta", "reasoning" -> eventRoot.deltaText()?.let {
                 StreamEvent.Reasoning(it, eventRoot.text("item_id"), eventRoot.text("response_id"), eventRoot.text("request_id"))
@@ -120,10 +128,18 @@ class ChatStreamParser {
             "text_delta", "message_delta", "content_delta", "text" -> eventRoot.deltaText()?.let {
                 StreamEvent.Text(it, eventRoot.text("item_id"), eventRoot.text("response_id"), eventRoot.text("request_id"))
             }
-            "tool_call_start" -> parseToolStart(eventRoot)
-            "tool_call_result", "tool_call_end" -> parseToolEnd(eventRoot)
+            "tool_call_start" -> parseToolStart(eventRoot, metadata)
+            "tool_call_result", "tool_call_end" -> parseToolEnd(eventRoot, metadata)
             "media_output" -> parseMedia(eventRoot)
-            "usage" -> eventRoot.usageUi()?.let(StreamEvent::Usage)
+            "context_window" -> (metadata?.get("context_snapshot") as? JsonObject)?.let(StreamEvent::ContextWindow)
+            "usage" -> {
+                val usage = eventRoot.usageUi()
+                val rate = metadata?.get("session_cache_hit_rate") as? JsonPrimitive
+                if (usage != null || rate != null) StreamEvent.Usage(usage, rate) else null
+            }
+            "retrying" -> StreamEvent.RetryBoundary.takeIf {
+                metadata?.text("phase") != "provider" || metadata["partial_response"] == JsonPrimitive(true)
+            }
             "error" -> parseError(eventRoot, root)
             "done", "completed" -> parseDone(eventRoot, root)
             else -> null
@@ -157,30 +173,52 @@ class ChatStreamParser {
                 (metadata?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
             } else "",
             finalItemIds = ids,
+            liveTools = (metadata?.get("unfinished_tasks") as? JsonArray).orEmpty().mapNotNull { value ->
+                val tool = value as? JsonObject ?: return@mapNotNull null
+                if (tool["execution_live"] != JsonPrimitive(true)) return@mapNotNull null
+                tool.text("tool_call_id").takeIf(String::isNotBlank)
+            }.toSet(),
         )
     }
 
-    private fun parseToolStart(root: JsonObject): StreamEvent.ToolStart {
+    private fun parseToolStart(root: JsonObject, metadata: JsonObject?): StreamEvent.ToolStart {
         val nested = root["tool_call"] as? JsonObject
         val callId = root.text("tool_call_id", "call_id", "id").ifBlank { nested?.text("id", "tool_call_id").orEmpty() }
         val name = root.text("tool_name", "name").ifBlank { nested?.text("name", "tool_name").orEmpty() }
         val arguments = (root["arguments"] ?: nested?.get("arguments")).preview(MAX_TOOL_DETAIL)
-        return StreamEvent.ToolStart(ToolCallUi(callId.ifBlank { "tool-${name.hashCode()}" }, name, arguments, ToolStatus.RUNNING))
+        val executionId = metadata?.text("execution_id").orEmpty()
+        return StreamEvent.ToolStart(ToolCallUi(callId.ifBlank { executionId.ifBlank { "tool-${name.hashCode()}" } },
+            name, arguments, ToolStatus.RUNNING, executionId = executionId))
     }
 
-    private fun parseToolEnd(root: JsonObject): StreamEvent.ToolEnd {
+    private fun parseToolEnd(root: JsonObject, metadata: JsonObject?): StreamEvent.ToolEnd? {
         val nested = root["tool_call"] as? JsonObject
         val result = root["result"] ?: root["output"]
         val resultObject = result as? JsonObject
         val callId = root.text("tool_call_id", "call_id", "id").ifBlank { nested?.text("id", "tool_call_id").orEmpty() }
+        val executionId = metadata?.text("execution_id").orEmpty()
+        if (callId.isBlank() && executionId.isBlank()) return null
         val ok = (resultObject?.get("ok") as? JsonPrimitive)?.booleanOrNull
-        val failed = ok == false || resultObject?.containsKey("error") == true || root.text("status").equals("failed", true)
-        return StreamEvent.ToolEnd(
-            callId = callId,
-            status = if (failed) ToolStatus.FAILED else ToolStatus.SUCCESS,
+        val status = metadata?.text("status").orEmpty().ifBlank { root.text("status") }
+        val failed = ok == false || resultObject?.get("error") is JsonObject || root["error"] is JsonObject || status == "failed"
+        return StreamEvent.ToolEnd(ToolCallUi(
+            callId = callId.ifBlank { executionId },
+            name = root.text("tool_name", "name").ifBlank { nested?.text("name", "tool_name").orEmpty() },
+            arguments = (root["arguments"] ?: nested?.get("arguments")).preview(MAX_TOOL_DETAIL),
+            status = when {
+                status == "handed_off" -> ToolStatus.HANDED_OFF
+                status == "cancelled" -> ToolStatus.CANCELLED
+                status in setOf("timed_out_running", "stop_exit_unconfirmed", "cancelling") ||
+                    (resultObject?.get("error") as? JsonObject)?.get("still_running") == JsonPrimitive(true) ||
+                    (root["error"] as? JsonObject)?.get("still_running") == JsonPrimitive(true) -> ToolStatus.STILL_RUNNING
+                metadata?.get("execution_live") == JsonPrimitive(true) -> ToolStatus.RUNNING
+                failed -> ToolStatus.FAILED
+                else -> ToolStatus.SUCCESS
+            },
             resultPreview = result.preview(MAX_TOOL_DETAIL),
-            elapsedMs = (root["metadata"] as? JsonObject)?.long("elapsed_ms") ?: 0L,
-        )
+            elapsedMs = metadata?.long("elapsed_ms") ?: 0L,
+            executionId = executionId,
+        ))
     }
 
     private fun parseMedia(root: JsonObject): StreamEvent.Media? {

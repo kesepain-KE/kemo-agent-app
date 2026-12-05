@@ -19,16 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Create
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -58,8 +51,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.kesepain.kemoapp.R
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 
-internal data class PhoneChatControls(
+internal data class ChatControls(
     val model: String,
     val models: List<String>,
     val activeRunId: String,
@@ -74,51 +69,26 @@ internal data class PhoneChatControls(
 
 @Composable
 internal fun PhoneChatHeader(
-    controls: PhoneChatControls,
+    controls: ChatControls,
     effort: String,
     streaming: Boolean,
     onModels: () -> Unit,
     onNew: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val canNew = controls.available && !controls.busy && !streaming
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = controls.onOpenDrawer) {
-            Icon(Icons.Default.Menu, stringResource(R.string.phone_open_drawer))
+            KemoIcon(KemoGlyph.Sidebar, stringResource(R.string.phone_open_drawer))
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Surface(onClick = onModels, shape = CircleShape, color = colors.surfaceContainer) {
-                Row(
-                    Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        controls.model.ifBlank { stringResource(R.string.model) },
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (effort.isNotBlank()) {
-                        Text("·", color = colors.onSurfaceVariant)
-                        Text(
-                            effort,
-                            modifier = Modifier.widthIn(max = 64.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.phone_model_and_reasoning), Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                }
-            }
+            ChatModelPill(controls.model, effort, onModels)
         }
-        IconButton(onClick = onNew, enabled = controls.available && !controls.busy && !streaming) {
-            Icon(Icons.Default.Create, stringResource(R.string.phone_new_chat))
+        IconButton(onClick = onNew, enabled = canNew) {
+            KemoIcon(KemoGlyph.NewChat, stringResource(R.string.phone_new_chat), enabled = canNew)
         }
     }
     if (streaming) {
@@ -141,6 +111,39 @@ internal fun PhoneChatHeader(
 }
 
 @Composable
+internal fun ChatModelPill(model: String, effort: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick, shape = CircleShape, color = colors.surfaceContainer) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            KemoIcon(KemoGlyph.Model, null, Modifier.size(18.dp))
+            Text(
+                model.ifBlank { stringResource(R.string.model) },
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (effort.isNotBlank()) {
+                Text("·", color = colors.onSurfaceVariant)
+                Text(
+                    effort,
+                    modifier = Modifier.widthIn(max = 64.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            KemoIcon(KemoGlyph.Expand, stringResource(R.string.phone_model_and_reasoning), Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
 internal fun PhoneBrandMark(size: Dp, square: Boolean = false, expanded: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Box(
@@ -150,7 +153,7 @@ internal fun PhoneBrandMark(size: Dp, square: Boolean = false, expanded: Boolean
         ),
         contentAlignment = Alignment.Center,
     ) {
-        if (expanded) Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        if (expanded) KemoIcon(KemoGlyph.Collapse, null, Modifier.size(20.dp))
         else Image(
             painterResource(R.drawable.kemo_brand_internal),
             contentDescription = null,
@@ -179,7 +182,7 @@ internal fun PhoneChatGreeting() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PhoneModelSheet(
-    controls: PhoneChatControls,
+    controls: ChatControls,
     effort: String,
     efforts: List<String>,
     effortEnabled: Boolean,
@@ -187,22 +190,37 @@ internal fun PhoneModelSheet(
     onDismiss: () -> Unit,
     modelEnabled: Boolean,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val models = remember(controls.models, query) {
-        controls.models.filter { it.contains(query.trim(), ignoreCase = true) }
-    }
-    val listState = rememberLazyListState()
-    val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(
-            Modifier.fillMaxWidth().fillMaxHeight(.78f).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ChatModelPicker(
+            controls, effort, efforts, effortEnabled, onEffort, modelEnabled,
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(.78f).padding(horizontal = 16.dp),
+        )
+    }
+}
+
+@Composable
+internal fun ChatModelPicker(
+    controls: ChatControls,
+    effort: String,
+    efforts: List<String>,
+    effortEnabled: Boolean,
+    onEffort: (String) -> Unit,
+    modelEnabled: Boolean,
+    modifier: Modifier,
+    fillList: Boolean = true,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val models = remember(controls.models, query) {
+        controls.models.filter { it.contains(query.trim(), ignoreCase = true) }
+    }
+    val listState = rememberLazyListState()
+    val colors = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.phone_model_and_reasoning), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.reasoning_effort), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (efforts.isEmpty()) {
@@ -225,7 +243,7 @@ internal fun PhoneModelSheet(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.phone_model_search)) },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
+                leadingIcon = { KemoIcon(KemoGlyph.Search, null) },
                 shape = MaterialTheme.shapes.large,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = colors.surfaceContainerHigh,
@@ -235,7 +253,7 @@ internal fun PhoneModelSheet(
                 ),
             )
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f).drawWithContent {
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = fillList).drawWithContent {
                     drawContent()
                     if (!listState.canScrollForward && !listState.canScrollBackward) return@drawWithContent
                     val layout = listState.layoutInfo
@@ -258,7 +276,11 @@ internal fun PhoneModelSheet(
                 }
                 if (models.isEmpty() && !controls.modelsLoading) item {
                     Text(
-                        stringResource(if (query.isBlank()) R.string.no_models else R.string.phone_no_matching_models),
+                        stringResource(when {
+                            !fillList && !controls.available -> R.string.disconnected
+                            query.isBlank() -> R.string.no_models
+                            else -> R.string.phone_no_matching_models
+                        }),
                         Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -284,5 +306,4 @@ internal fun PhoneModelSheet(
                 }
             }
         }
-    }
 }

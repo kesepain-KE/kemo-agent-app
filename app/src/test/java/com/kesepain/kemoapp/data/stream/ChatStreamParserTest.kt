@@ -13,9 +13,10 @@ class ChatStreamParserTest {
             """data: {"type":"usage","usage":{"prompt_tokens":100,"completion_tokens":50,"cached_prompt_tokens":40}}""",
         ) as StreamEvent.Usage
 
-        assertEquals(150L, event.value.totalTokens)
-        assertEquals(0.4, event.value.cacheHitRate, 0.0001)
-        assertEquals(0L, event.value.elapsedMs)
+        val usage = requireNotNull(event.value)
+        assertEquals(150L, usage.totalTokens)
+        assertEquals(0.4, usage.cacheHitRate, 0.0001)
+        assertEquals(0L, usage.elapsedMs)
     }
 
     @Test
@@ -37,9 +38,9 @@ class ChatStreamParserTest {
             """{"type":"tool_call_result","tool_call_id":"call-1","tool_name":"web_search","result":{"ok":true},"metadata":{"elapsed_ms":2345}}""",
         ) as StreamEvent.ToolEnd
 
-        assertEquals("call-1", event.callId)
-        assertEquals(ToolStatus.SUCCESS, event.status)
-        assertEquals(2345L, event.elapsedMs)
+        assertEquals("call-1", event.call.callId)
+        assertEquals(ToolStatus.SUCCESS, event.call.status)
+        assertEquals(2345L, event.call.elapsedMs)
     }
 
     @Test

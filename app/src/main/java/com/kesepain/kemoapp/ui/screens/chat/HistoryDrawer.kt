@@ -24,18 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Create
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -64,21 +52,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.data.local.LocalHistoryMark
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.LoadingOutlinedButton
 import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
 import com.kesepain.kemoapp.ui.components.JsonRecord
 import com.kesepain.kemoapp.ui.components.records
+import com.kesepain.kemoapp.ui.theme.LocalKemoDarkTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -101,7 +91,7 @@ internal data class PhoneDrawerLinks(
     val onTheme: (String) -> Unit,
 )
 
-internal data class PhoneDrawerShortcut(val title: Int, val icon: ImageVector, val onOpen: () -> Unit)
+internal data class PhoneDrawerShortcut(val title: Int, val glyph: KemoGlyph, val onOpen: () -> Unit)
 
 internal data class HistoryUi(
     val conversations: JsonElement?,
@@ -155,6 +145,7 @@ internal fun HistoryDrawer(
     actions: HistoryActions,
     gesturesEnabled: Boolean = true,
     phone: PhoneDrawerLinks? = null,
+    tabletWidth: Dp? = null,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -192,7 +183,7 @@ internal fun HistoryDrawer(
         } else if (searchFocused) focus.clearFocus(force = true)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = if (phone != null) maxWidth * .83f else 360.dp
+        val width = tabletWidth?.coerceAtMost(maxWidth * .88f) ?: if (phone != null) maxWidth * .83f else 360.dp
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = gesturesEnabled || drawer.isOpen,
@@ -208,9 +199,9 @@ internal fun HistoryDrawer(
                 ) {
                     Column(
                         Modifier.fillMaxSize().statusBarsPadding()
-                            .then(if (phone != null) Modifier.navigationBarsPadding().imePadding() else Modifier),
+                            .then(if (phone != null || tabletWidth != null) Modifier.navigationBarsPadding().imePadding() else Modifier),
                     ) {
-                        if (phone == null) HistoryHeading(false, allowChanges, hasHistory, favorites, { favorites = !favorites }, close) { deleteAll = true }
+                        if (phone == null) HistoryHeading(false, allowChanges, hasHistory, favorites, { favorites = !favorites }, close, compact = tabletWidth != null) { deleteAll = true }
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = if (phone != null) PaddingValues(vertical = 4.dp) else PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -228,6 +219,10 @@ internal fun HistoryDrawer(
                                 item(key = "history-heading") {
                                     HistoryHeading(true, allowChanges, hasHistory, favorites, { favorites = !favorites }, close) { deleteAll = true }
                                 }
+                            } else if (tabletWidth != null) {
+                                item(key = "drawer-search") {
+                                    HistorySearchField(query, { query = it }, { searchFocused = it })
+                                }
                             }
                             if (historyUi.issue != null) item {
                                 Text(stringResource(historyUi.issue), Modifier.padding(horizontal = 16.dp))
@@ -237,12 +232,13 @@ internal fun HistoryDrawer(
                             }
                             if (visible.isEmpty() && historyUi.issue == null) item {
                                 val message = stringResource(when {
+                                    tabletWidth != null && !historyUi.available -> R.string.disconnected
                                     historyUi.loading || historyUi.available && historyUi.query != normalizedQuery -> R.string.phone_history_waiting
                                     favorites -> R.string.no_favorite_history
                                     query.isBlank() -> R.string.no_history
                                     else -> R.string.phone_no_matching_history
                                 })
-                                if (phone == null) IllustratedEmptyState(message)
+                                if (phone == null && tabletWidth == null) IllustratedEmptyState(message)
                                 else Text(
                                     message,
                                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -256,7 +252,7 @@ internal fun HistoryDrawer(
                                 val snapshot = LocalHistoryMark(item.text("title"), item.text("updated_at"), historyRounds(item))
                                 HistoryConversationCard(
                                     item,
-                                    phone = phone != null,
+                                    phone = phone != null || tabletWidth != null,
                                     enabled = allowChanges,
                                     mark = mark,
                                     canMark = accountKey.isNotBlank(),
@@ -357,6 +353,7 @@ private fun HistoryHeading(
     favorites: Boolean,
     toggleFavorites: () -> Unit,
     close: () -> Unit,
+    compact: Boolean = phone,
     onDeleteAll: () -> Unit,
 ) {
     Row(
@@ -365,18 +362,21 @@ private fun HistoryHeading(
     ) {
         Text(
             stringResource(R.string.history),
-            style = if (phone) MaterialTheme.typography.labelLarge else MaterialTheme.typography.headlineSmall,
+            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.headlineSmall,
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = toggleFavorites) {
-            Icon(
-                if (favorites) Icons.Default.Star else Icons.Default.StarBorder,
+            KemoIcon(
+                if (favorites) KemoGlyph.Favorited else KemoGlyph.Favorite,
                 stringResource(if (favorites) R.string.history_show_all else R.string.history_show_favorites),
             )
         }
-        if (!phone) IconButton(onClick = close) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
-        if (hasHistory || !phone) IconButton(onClick = onDeleteAll, enabled = allowChanges && hasHistory) {
-            Icon(Icons.Default.DeleteSweep, stringResource(R.string.delete_all_history))
+        if (!phone) IconButton(onClick = close) { KemoIcon(KemoGlyph.Close, stringResource(R.string.close)) }
+        if (hasHistory || !phone) {
+            val canDeleteAll = allowChanges && hasHistory
+            IconButton(onClick = onDeleteAll, enabled = canDeleteAll) {
+                KemoIcon(KemoGlyph.Delete, stringResource(R.string.delete_all_history), enabled = canDeleteAll)
+            }
         }
     }
 }
@@ -401,34 +401,10 @@ private fun PhoneDrawerHeader(
                 Text(phone.identity, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onNew, enabled = allowChanges) {
-                Icon(Icons.Default.Create, stringResource(R.string.phone_new_chat))
+                KemoIcon(KemoGlyph.NewChat, stringResource(R.string.phone_new_chat), enabled = allowChanges)
             }
         }
-        val hint = stringResource(R.string.phone_search_history)
-        BasicTextField(
-            query,
-            onQuery,
-            modifier = Modifier.fillMaxWidth()
-                .onFocusChanged { onSearchFocus(it.hasFocus) }
-                .semantics { contentDescription = hint },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-            singleLine = true,
-            cursorBrush = SolidColor(scheme.primary),
-            decorationBox = { input ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .background(scheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                        input()
-                    }
-                }
-            },
-        )
+        HistorySearchField(query, onQuery, onSearchFocus)
         Surface(
             onClick = onWorkbench,
             shape = MaterialTheme.shapes.large,
@@ -441,7 +417,7 @@ private fun PhoneDrawerHeader(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(Modifier.size(36.dp).background(scheme.primaryContainer, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Apps, null, Modifier.size(20.dp), tint = scheme.onPrimaryContainer)
+                    KemoIcon(KemoGlyph.Workbench, null, Modifier.size(20.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.phone_personal_workbench), style = MaterialTheme.typography.titleSmall)
@@ -463,7 +439,7 @@ private fun PhoneDrawerHeader(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(item.icon, null, modifier = Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                        KemoIcon(item.glyph, null, Modifier.size(20.dp))
                         Text(stringResource(item.title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
                     }
@@ -474,9 +450,39 @@ private fun PhoneDrawerHeader(
 }
 
 @Composable
+private fun HistorySearchField(query: String, onQuery: (String) -> Unit, onSearchFocus: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val hint = stringResource(R.string.phone_search_history)
+    BasicTextField(
+        query,
+        onQuery,
+        modifier = Modifier.fillMaxWidth()
+            .onFocusChanged { onSearchFocus(it.hasFocus) }
+            .semantics { contentDescription = hint },
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+        singleLine = true,
+        cursorBrush = SolidColor(scheme.primary),
+        decorationBox = { input ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .background(scheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KemoIcon(KemoGlyph.Search, null, Modifier.size(18.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    input()
+                }
+            }
+        },
+    )
+}
+
+@Composable
 private fun PhoneDrawerAccount(phone: PhoneDrawerLinks, onAccount: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < .5f
+    val dark = LocalKemoDarkTheme.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -491,7 +497,7 @@ private fun PhoneDrawerAccount(phone: PhoneDrawerLinks, onAccount: () -> Unit) {
                 Box(Modifier.size(34.dp).background(scheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
                     if (phone.accountName.isNotBlank()) {
                         Text(phone.accountName.take(1).uppercase(), color = scheme.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
-                    } else Icon(Icons.Default.PersonOutline, null, Modifier.size(20.dp))
+                    } else KemoIcon(KemoGlyph.Account, null, Modifier.size(20.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(phone.accountName.ifBlank { stringResource(R.string.phone_account_management) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -502,8 +508,8 @@ private fun PhoneDrawerAccount(phone: PhoneDrawerLinks, onAccount: () -> Unit) {
             }
         }
         IconButton(onClick = { phone.onTheme(if (dark) "light" else "dark") }) {
-            Icon(
-                if (dark) Icons.Default.LightMode else Icons.Default.DarkMode,
+            KemoIcon(
+                KemoGlyph.Theme,
                 stringResource(if (dark) R.string.phone_light_theme else R.string.phone_dark_theme),
             )
         }
@@ -511,7 +517,7 @@ private fun PhoneDrawerAccount(phone: PhoneDrawerLinks, onAccount: () -> Unit) {
 }
 
 @Composable
-private fun historyTitle(item: JsonRecord): String =
+internal fun historyTitle(item: JsonRecord): String =
     item.text("title", "name", "summary_title").ifBlank { stringResource(R.string.untitled_conversation) }
 
 @Composable
@@ -525,6 +531,8 @@ private fun HistoryConversationCard(
     val summary = item.text("summary", "preview", "last_message", "description")
     val savedAt = remember(item) { formatHistoryDate(item.text("updated_at", "saved_at", "closed_at", "created_at")) }
     val rounds = historyRounds(item)
+    val favorite = mark?.favorite == true
+    val pinned = mark?.pinned == true
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -536,7 +544,7 @@ private fun HistoryConversationCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (phone) Icon(Icons.Default.ChatBubbleOutline, null, Modifier.size(17.dp), tint = scheme.onSurfaceVariant)
+                if (phone) KemoIcon(KemoGlyph.History, null, Modifier.size(17.dp))
                 Text(
                     historyTitle(item),
                     style = if (phone) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
@@ -544,26 +552,30 @@ private fun HistoryConversationCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (mark?.favorite == true) Icon(Icons.Default.Star, stringResource(R.string.history_favorite), Modifier.size(16.dp), tint = scheme.primary)
+                if (favorite) KemoIcon(KemoGlyph.Favorited, stringResource(R.string.history_favorite), Modifier.size(16.dp))
                 Box {
                     IconButton(onClick = { menu = true }, enabled = enabled || canMark) {
-                        Icon(Icons.Default.MoreVert, stringResource(R.string.history_actions), tint = scheme.onSurfaceVariant)
+                        KemoIcon(KemoGlyph.More, stringResource(R.string.history_actions), enabled = enabled || canMark)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.history_rename)) },
+                            leadingIcon = { KemoIcon(KemoGlyph.Rename, null, enabled = enabled) },
                             enabled = enabled, onClick = { menu = false; onRename() },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(if (mark?.favorite == true) R.string.history_unfavorite else R.string.history_favorite)) },
+                            text = { Text(stringResource(if (favorite) R.string.history_unfavorite else R.string.history_favorite)) },
+                            leadingIcon = { KemoIcon(if (favorite) KemoGlyph.Favorited else KemoGlyph.Favorite, null, enabled = canMark) },
                             enabled = canMark, onClick = { menu = false; onMark(false) },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(if (mark?.pinned == true) R.string.history_unpin else R.string.history_pin)) },
+                            text = { Text(stringResource(if (pinned) R.string.history_unpin else R.string.history_pin)) },
+                            leadingIcon = { KemoIcon(if (pinned) KemoGlyph.Unpin else KemoGlyph.Pin, null, enabled = canMark) },
                             enabled = canMark, onClick = { menu = false; onMark(true) },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.delete_history)) },
+                            leadingIcon = { KemoIcon(KemoGlyph.Delete, null, enabled = enabled) },
                             enabled = enabled, onClick = { menu = false; onDelete() },
                         )
                     }
@@ -576,7 +588,7 @@ private fun HistoryConversationCard(
                 Text(
                     listOfNotNull(
                         stringResource(R.string.history_rounds, rounds),
-                        if (mark?.pinned == true) stringResource(R.string.history_pinned) else null,
+                        if (pinned) stringResource(R.string.history_pinned) else null,
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
                 )

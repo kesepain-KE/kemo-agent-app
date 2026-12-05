@@ -3,7 +3,9 @@ package com.kesepain.kemoapp.ui.screens.chat
 import com.kesepain.kemoapp.data.stream.ChatEntry
 import com.kesepain.kemoapp.data.stream.ChatMediaUi
 import com.kesepain.kemoapp.data.stream.ChatRole
+import com.kesepain.kemoapp.data.stream.AssistantPart
 import com.kesepain.kemoapp.data.stream.AssistantPartKind
+import com.kesepain.kemoapp.data.stream.GuidanceStatus
 import com.kesepain.kemoapp.data.stream.ToolCallUi
 import com.kesepain.kemoapp.data.stream.orderedAssistantParts
 import com.kesepain.kemoapp.ui.components.splitStreamingMarkdown
@@ -34,18 +36,38 @@ internal sealed interface ChatRenderItem {
         override val contentType = "guidance"
     }
 
+    data class AssistantGuidance(
+        override val entryId: String,
+        val entry: ChatEntry,
+        override val first: Boolean,
+        override val last: Boolean,
+    ) : Assistant {
+        override val key = "assistant:$entryId:guidance:${entry.id}"
+        override val contentType = "guidance"
+    }
+
     data class AssistantMeta(
         val entry: ChatEntry,
         override val first: Boolean,
         override val last: Boolean,
-        val dividerAfter: Boolean,
-        val reasoning: String = entry.reasoning,
-        val tools: List<ToolCallUi> = entry.tools,
-        val partIndex: Int = -1,
+        val reasoning: String,
+        val tools: List<ToolCallUi>,
+        val partKey: String,
+        val reasoningLive: Boolean = false,
     ) : Assistant {
         override val entryId = entry.id
-        override val key = if (partIndex < 0) "assistant:$entryId:meta" else "assistant:$entryId:part:$partIndex:meta"
+        override val key = "assistant:$entryId:part:$partKey:meta"
         override val contentType = "assistant-meta"
+    }
+
+    data class AssistantRetry(
+        override val entryId: String,
+        val attempt: Int,
+        override val first: Boolean,
+        override val last: Boolean,
+    ) : Assistant {
+        override val key = "assistant:$entryId:retry:$attempt"
+        override val contentType = "assistant-retry"
     }
 
     data class AssistantMarkdown(
@@ -56,10 +78,9 @@ internal sealed interface ChatRenderItem {
         val liveTail: Boolean,
         override val first: Boolean,
         override val last: Boolean,
-        val partKey: String? = null,
+        val partKey: String,
     ) : Assistant {
-        override val key = if (partKey == null) "assistant:$entryId:block:$blockIndex:${if (liveTail) "live" else "done"}"
-        else "assistant:$entryId:part:$partKey:block:$blockIndex"
+        override val key = "assistant:$entryId:part:$partKey:block:$blockIndex"
         override val contentType = if (liveTail) "assistant-live-text" else "assistant-markdown"
     }
 
@@ -100,88 +121,41 @@ internal fun buildChatRenderItems(
     activeRunId: String = "",
     expandedTurns: Set<String> = emptySet(),
 ): List<ChatRenderItem> = buildList {
-    val liveId = if (phone && streaming) {
+    val liveId = if (streaming) {
         activeRunId.ifBlank { entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.id.orEmpty() }
     } else ""
-    entries.forEachIndexed { entryIndex, entry ->
-        when (entry.role) {
-            ChatRole.USER -> {
-                add(ChatRenderItem.User(entry))
-                return@forEachIndexed
-            }
-            ChatRole.GUIDANCE -> {
-                add(ChatRenderItem.Guidance(entry))
-                return@forEachIndexed
-            }
-            ChatRole.ASSISTANT -> Unit
-        }
-
-        if (phone) {
-            addAll(buildPhoneAssistantItems(entry, entry.id == liveId, entry.id in expandedTurns))
-            return@forEachIndexed
-        }
-        val isLiveEntry = streaming && entryIndex == entries.lastIndex
-        val draftSegments = mutableListOf<(Boolean, Boolean) -> ChatRenderItem>()
-        val hasMeta = entry.reasoning.isNotBlank() || entry.tools.isNotEmpty()
-        val markdownBlocks = if (entry.text.isBlank()) {
-            emptyList()
-        } else if (isLiveEntry) {
-            val split = splitStreamingMarkdown(entry.text)
-            buildList {
-                split.completedBlocks.forEachIndexed { index, block -> add(Triple(block, index, false)) }
-                if (split.liveTail.isNotBlank()) add(Triple(split.liveTail, split.completedBlocks.size, true))
-            }
-        } else {
-            splitStaticMarkdownBlocks(entry.text).mapIndexed { index, block -> Triple(block, index, false) }
-        }
-
-        if (hasMeta) {
-            draftSegments += { first, last ->
-                ChatRenderItem.AssistantMeta(
-                    entry = entry,
-                    first = first,
-                    last = last,
-                    dividerAfter = markdownBlocks.isNotEmpty(),
-                )
-            }
-        }
-        markdownBlocks.forEach { (block, index, liveTail) ->
-            draftSegments += { first, last ->
-                ChatRenderItem.AssistantMarkdown(
-                    entryId = entry.id,
-                    fullText = entry.text,
-                    block = block,
-                    blockIndex = index,
-                    liveTail = liveTail,
-                    first = first,
-                    last = last,
-                )
-            }
-        }
-        entry.media.forEach { media ->
-            draftSegments += { first, last -> ChatRenderItem.AssistantMedia(entry.id, media, first, last) }
-        }
-        if (isLiveEntry && !hasMeta && markdownBlocks.isEmpty() && entry.media.isEmpty()) {
-            draftSegments += { first, last -> ChatRenderItem.AssistantPlaceholder(entry.id, first, last) }
-        }
-        if (!isLiveEntry && entry.text.isNotBlank()) {
-            draftSegments += { first, last -> ChatRenderItem.AssistantFooter(entry, first, last) }
-        }
-        if (draftSegments.isEmpty()) {
-            draftSegments += { first, last -> ChatRenderItem.AssistantPlaceholder(entry.id, first, last) }
-        }
-
-        draftSegments.forEachIndexed { index, factory ->
-            add(factory(index == 0, index == draftSegments.lastIndex))
-        }
+    val guidance = entries.filter {
+        it.processOwnerId.isNotEmpty() && it.guidanceStatus != GuidanceStatus.QUEUED
+    }.associateBy { it.id }
+    val embedded = if (guidance.isEmpty()) emptySet() else entries.asSequence()
+        .filter { it.role == ChatRole.ASSISTANT && it.id != liveId }
+        .flatMap { assistant ->
+            assistant.assistantParts.asSequence().filter { it.kind == AssistantPartKind.GUIDANCE &&
+                guidance[it.itemId]?.processOwnerId == assistant.id }.map { it.itemId }
+        }.toSet()
+    for (entry in entries) when (entry.role) {
+        ChatRole.USER -> add(ChatRenderItem.User(entry))
+        ChatRole.GUIDANCE -> if (entry.id !in embedded) add(ChatRenderItem.Guidance(entry))
+        ChatRole.ASSISTANT -> addAll(buildOrderedAssistantItems(entry, entry.id == liveId, entry.id in expandedTurns, guidance, phone))
     }
 }
 
-private fun buildPhoneAssistantItems(entry: ChatEntry, live: Boolean, expanded: Boolean): List<ChatRenderItem> {
+private fun buildOrderedAssistantItems(
+    entry: ChatEntry,
+    live: Boolean,
+    expanded: Boolean,
+    guidance: Map<String, ChatEntry>,
+    showAvatar: Boolean,
+): List<ChatRenderItem> {
     val parts = entry.orderedAssistantParts()
     val final = entry.assistantFinal.takeUnless { live }
-    val canFold = final != null && parts.withIndex().any { (index, part) ->
-        index !in final.parts && (part.kind == AssistantPartKind.TOOL || part.content(entry).isNotBlank())
+    val canFold = showAvatar && final != null && parts.withIndex().any { (index, part) ->
+        index !in final.parts && when (part.kind) {
+            AssistantPartKind.TOOL -> true
+            AssistantPartKind.GUIDANCE -> guidance[part.itemId]?.processOwnerId == entry.id
+            AssistantPartKind.RETRY -> false
+            else -> part.content(entry).isNotBlank()
+        }
     }
     val segments = mutableListOf<(Boolean, Boolean) -> ChatRenderItem.Assistant>()
     fun addText(value: String, partKey: String, liveTail: Boolean) {
@@ -200,24 +174,42 @@ private fun buildPhoneAssistantItems(entry: ChatEntry, live: Boolean, expanded: 
     }
 
     if (!canFold || expanded) {
-        val tools = entry.tools.associateBy { it.callId }
-        parts.forEachIndexed { index, part ->
-            if (final != null && index in final.parts) return@forEachIndexed
+        val tools = entry.tools.associateBy { it.key }
+        val chunks = assistantDisplayChunks(entry, parts, final?.parts.orEmpty())
+        val lastReceived = parts.indexOfLast { it.kind != AssistantPartKind.GUIDANCE }
+        var attempt = 0
+        chunks.forEach { chunk ->
+            val part = chunk.part
+            val active = live && chunk.receivedAt == lastReceived
             when (part.kind) {
-                AssistantPartKind.TEXT -> addText(part.content(entry), index.toString(), live && index == parts.lastIndex)
-                AssistantPartKind.REASONING, AssistantPartKind.TOOL -> {
-                    val reasoning = if (part.kind == AssistantPartKind.REASONING) part.content(entry) else ""
-                    val tool = if (part.kind == AssistantPartKind.TOOL) tools[part.itemId] else null
-                    if (reasoning.isNotBlank() || tool != null) {
-                        segments += { first, last ->
-                            ChatRenderItem.AssistantMeta(entry, first, last, false, reasoning, listOfNotNull(tool), index)
-                        }
+                AssistantPartKind.TEXT -> addText(chunk.text.toString(), "text-${part.start}", active)
+                AssistantPartKind.REASONING -> {
+                    segments += { first, lastItem ->
+                        ChatRenderItem.AssistantMeta(entry, first, lastItem, chunk.text.toString(),
+                            emptyList(), "reasoning-${part.start}", reasoningLive = active)
+                    }
+                }
+                AssistantPartKind.TOOL -> tools[part.itemId]?.let { tool ->
+                    segments += { first, lastItem ->
+                        ChatRenderItem.AssistantMeta(entry, first, lastItem, "", listOf(tool), "tool-${tool.key}")
+                    }
+                }
+                AssistantPartKind.RETRY -> {
+                    val number = ++attempt
+                    segments += { first, lastItem -> ChatRenderItem.AssistantRetry(entry.id, number, first, lastItem) }
+                }
+                AssistantPartKind.GUIDANCE -> if (!live) {
+                    guidance[part.itemId]?.takeIf { it.processOwnerId == entry.id }?.let { value ->
+                        segments += { first, lastItem -> ChatRenderItem.AssistantGuidance(entry.id, value, first, lastItem) }
                     }
                 }
             }
         }
     }
-    final?.let { addText(it.text, it.parts.singleOrNull()?.toString() ?: "final", false) }
+    final?.let {
+        val start = it.parts.minOrNull()?.let(parts::getOrNull)?.start
+        addText(it.text, if (start != null) "text-$start" else "final", false)
+    }
     entry.media.forEach { media ->
         segments += { first, last -> ChatRenderItem.AssistantMedia(entry.id, media, first, last) }
     }
@@ -229,7 +221,96 @@ private fun buildPhoneAssistantItems(entry: ChatEntry, live: Boolean, expanded: 
     }
     return segments.mapIndexed { index, factory ->
         val segment = factory(index == 0, index == segments.lastIndex)
-        if (index == 0) ChatRenderItem.AssistantStart(segment, expanded.takeIf { canFold }) else segment
+        if (showAvatar && index == 0) ChatRenderItem.AssistantStart(segment, expanded.takeIf { canFold }) else segment
+    }
+}
+
+private class AssistantDisplayChunk(val part: AssistantPart, value: String, var receivedAt: Int) {
+    val text = StringBuilder(value)
+
+    fun append(value: String, index: Int) {
+        text.append(value)
+        receivedAt = index
+    }
+}
+
+private fun assistantDisplayChunks(
+    entry: ChatEntry,
+    parts: List<AssistantPart>,
+    finalParts: Set<Int>,
+): List<AssistantDisplayChunk> {
+    val items = mutableListOf<AssistantDisplayChunk>()
+    val reasoning = mutableMapOf<Triple<String, String, String>, AssistantDisplayChunk>()
+    val text = mutableMapOf<Triple<String, String, String>, AssistantDisplayChunk>()
+    var anonymousReasoning: AssistantDisplayChunk? = null
+    for ((index, part) in parts.withIndex()) {
+        if (index in finalParts) continue
+        val value = part.content(entry)
+        val identity = if (part.responseId.isNotEmpty() && part.itemId.isNotEmpty()) {
+            Triple(part.requestId, part.responseId, part.itemId)
+        } else null
+        when (part.kind) {
+            AssistantPartKind.TEXT -> {
+                if (value.isNotBlank()) anonymousReasoning = null
+                val owner = text[identity]
+                if (owner != null) owner.append(value, index)
+                else {
+                    val item = AssistantDisplayChunk(part, value, index)
+                    items += item
+                    if (identity != null) text[identity] = item
+                }
+            }
+            AssistantPartKind.REASONING -> {
+                val owner = if (identity == null) anonymousReasoning else reasoning[identity]
+                if (owner != null) owner.append(value, index)
+                else {
+                    val item = AssistantDisplayChunk(part, value, index)
+                    items += item
+                    if (identity == null) anonymousReasoning = item
+                    else {
+                        anonymousReasoning = null
+                        reasoning[identity] = item
+                    }
+                }
+            }
+            AssistantPartKind.TOOL -> {
+                text.clear()
+                items += AssistantDisplayChunk(part, "", index)
+            }
+            AssistantPartKind.GUIDANCE -> items += AssistantDisplayChunk(part, "", index)
+            AssistantPartKind.RETRY -> {
+                text.clear()
+                reasoning.clear()
+                anonymousReasoning = null
+                items += AssistantDisplayChunk(part, "", index)
+            }
+        }
+    }
+    // Provider identity controls where a delta lands; only visible prose (or a retry) splits the display card.
+    var group: AssistantDisplayChunk? = null
+    return buildList {
+        for (item in items) when (item.part.kind) {
+            AssistantPartKind.TEXT -> if (item.text.isNotBlank()) {
+                group = null
+                add(item)
+            }
+            AssistantPartKind.REASONING -> if (item.text.isNotBlank()) {
+                val previous = group
+                if (previous == null) {
+                    group = item
+                    add(item)
+                } else {
+                    previous.text.append("\n\n").append(item.text)
+                    previous.receivedAt = maxOf(previous.receivedAt, item.receivedAt)
+                }
+            }
+            AssistantPartKind.TOOL -> add(item)
+            AssistantPartKind.GUIDANCE -> add(item)
+            AssistantPartKind.RETRY -> {
+                group = null
+                add(item)
+            }
+        }
     }
 }
 

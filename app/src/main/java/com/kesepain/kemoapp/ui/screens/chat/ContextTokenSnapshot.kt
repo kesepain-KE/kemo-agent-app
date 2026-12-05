@@ -1,5 +1,6 @@
 package com.kesepain.kemoapp.ui.screens.chat
 
+import com.kesepain.kemoapp.data.stream.ChatContextUpdate
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,73 +11,89 @@ import kotlinx.serialization.json.longOrNull
 
 internal data class ContextTokenSnapshotUi(
     val available: Boolean,
-    val systemPromptTokens: Long,
-    val toolSchemaTokens: Long,
-    val conversationTokens: Long,
-    val summaryTokens: Long,
-    val otherTokens: Long,
-    val totalTokens: Long,
-    val capacityTokens: Long,
+    val systemPromptTokens: Long?,
+    val toolSchemaTokens: Long?,
+    val conversationTokens: Long?,
+    val summaryTokens: Long?,
+    val otherTokens: Long?,
+    val totalTokens: Long?,
+    val capacityTokens: Long?,
+    val inputLimitTokens: Long?,
+    val inputLimitSource: String,
+    val capabilityUnknown: Boolean,
+    val compressionThreshold: Long?,
+    val activeCards: Long?,
+    val historyLastSeq: Long?,
+    val integrationCount: Long?,
+    val toolCalls: Long?,
     val percent: Double,
-    val source: String,
+    val cacheHitRate: Double?,
     val measurement: String,
-)
+) {
+    val estimated: Boolean get() = measurement == "estimated" || measurement == "local_estimate"
+    val historyTokens: Long? get() = if (conversationTokens != null && summaryTokens != null) conversationTokens + summaryTokens else null
+}
 
 internal fun contextTokenSnapshot(
     status: JsonElement?,
-    fallbackUsed: Long = 0L,
-    fallbackCapacity: Long = 0L,
-    fallbackPercent: Double = 0.0,
+    sessionId: String,
+    update: ChatContextUpdate? = null,
 ): ContextTokenSnapshotUi {
     val root = status as? JsonObject
-    val overview = root.obj("overview")
-    val runtime = root.obj("runtime")
-    val hasSnapshot = overview.containsKey("context_snapshot")
-    val primary = if (hasSnapshot) overview.obj("context_snapshot") else overview.obj("context_window").obj("tokens")
-    val runtimeContext = runtime.obj("context")
-    val explicitAvailable = primary.bool("available")
-    val source = primary.text("source")
-    val available = if (hasSnapshot) {
-        explicitAvailable == true
-    } else {
-        primary.isNotEmpty() && !source.equals("unavailable", ignoreCase = true)
+    val rawOverview = root.obj("overview")
+    val reportedSession = rawOverview.text("session_id").ifBlank { root.obj("runtime").text("session_id") }
+    val statusMatches = sessionId.isNotBlank() &&
+        (reportedSession.isBlank() || reportedSession == sessionId) &&
+        root.obj("runtime").text("session_id").let { it.isBlank() || it == sessionId } &&
+        ((root?.get("resolved_session_id") as? JsonPrimitive)?.contentOrNull.orEmpty()).let { it.isBlank() || it == sessionId }
+    val overview = rawOverview.takeIf { statusMatches }
+    val window = overview.obj("context_window")
+    val conversation = window.obj("conversation")
+    val session = overview.obj("session_context_stats")
+    val live = update?.takeIf { sessionId.isNotBlank() && it.sessionId == sessionId }
+    val usage = overview.obj("context").obj("usage")
+    val storedRate = usage.decimal("cache_hit_rate")?.takeIf { it in 0.0..1.0 } ?: run {
+        val hits = usage.long("cached_prompt_tokens") ?: usage.long("cached_input_tokens")
+        val misses = usage.long("cache_miss_tokens")
+        if (hits != null && misses != null && (hits > 0 || misses > 0)) hits / (hits.toDouble() + misses) else null
     }
-
-    val system = primary.long("system_prompt_tokens") ?: 0L
-    val tools = primary.long("tool_schema_tokens") ?: 0L
-    val conversation = primary.long("conversation_tokens") ?: 0L
-    val summary = primary.long("summary_tokens") ?: 0L
-    val other = primary.long("other_tokens") ?: 0L
-    val breakdown = system + tools + conversation + summary + other
+    val cacheHitRate = if (live?.cacheHitRate != null) {
+        live.cacheHitRate.doubleOrNull?.takeIf { it in 0.0..1.0 }
+    } else storedRate
+    val hasSnapshot = live?.snapshot != null || overview?.containsKey("context_snapshot") == true
+    val primary = live?.snapshot ?: if (hasSnapshot) overview.obj("context_snapshot") else window.obj("tokens")
+    val source = primary.text("source")
     val total = primary.long("total_tokens")
-        ?: breakdown.takeIf { it > 0L }
-        ?: primary.long("context_tokens")
-        ?: runtimeContext.long("used_tokens")
-        ?: fallbackUsed
-    val capacity = primary.long("capacity_tokens")
-        ?: runtimeContext.long("max_tokens")
-        ?: fallbackCapacity
-    val percent = primary.decimal("percent")
-        ?: runtimeContext.decimal("percent")
-        ?: if (capacity > 0L) total.toDouble() / capacity.toDouble() * 100.0 else fallbackPercent
+    val capacity = primary.long("capacity_tokens")?.takeIf { it > 0 }
+        ?: overview.obj("context").long("limit")?.takeIf { it > 0 }
+    val primaryAvailable = if (hasSnapshot) primary.bool("available") == true else !source.equals("unavailable", ignoreCase = true)
+    val available = primaryAvailable && total != null && capacity != null
 
     return ContextTokenSnapshotUi(
         available = available,
-        systemPromptTokens = system.coerceAtLeast(0L),
-        toolSchemaTokens = tools.coerceAtLeast(0L),
-        conversationTokens = conversation.coerceAtLeast(0L),
-        summaryTokens = summary.coerceAtLeast(0L),
-        otherTokens = other.coerceAtLeast(0L),
-        totalTokens = total.coerceAtLeast(0L),
-        capacityTokens = capacity.coerceAtLeast(0L),
-        percent = percent.coerceIn(0.0, 100.0),
-        source = source,
+        systemPromptTokens = primary.long("system_prompt_tokens"),
+        toolSchemaTokens = primary.long("tool_schema_tokens"),
+        conversationTokens = primary.long("conversation_tokens"),
+        summaryTokens = primary.long("summary_tokens"),
+        otherTokens = primary.long("other_tokens"),
+        totalTokens = total,
+        capacityTokens = capacity,
+        inputLimitTokens = primary.long("input_limit_tokens")?.takeIf { it > 0 && available },
+        inputLimitSource = primary.text("input_limit_source"),
+        capabilityUnknown = primary.bool("capability_unknown") == true,
+        compressionThreshold = primary.long("compression_threshold")?.takeIf { available },
+        activeCards = primary.long("cards_active") ?: session.long("cards_active") ?: conversation.long("cards_active"),
+        historyLastSeq = primary.long("last_seq") ?: session.long("last_seq") ?: conversation.long("last_seq"),
+        integrationCount = session.long("integration_count") ?: conversation.long("integration_count"),
+        toolCalls = session.long("session_tool_calls") ?: conversation.long("session_tool_calls") ?: conversation.long("total_tool_calls"),
+        percent = if (primaryAvailable && total != null && capacity != null) total / capacity.toDouble() * 100.0 else 0.0,
+        cacheHitRate = cacheHitRate,
         measurement = primary.text("measurement"),
     )
 }
 
 private fun JsonObject?.obj(key: String): JsonObject = this?.get(key) as? JsonObject ?: JsonObject(emptyMap())
 private fun JsonObject.text(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
 private fun JsonObject.decimal(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
 private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull

@@ -175,7 +175,7 @@ private fun parseCardHistory(
             val cardId = "history-$sessionId-${card.string("card_id")}"
             val tool = card["tool"] as? JsonObject
             if (tool != null) {
-                val call = tool.toHistoryTool(tool.string("execution_id").ifBlank { tool.string("call_id").ifBlank { cardId } })
+                val call = tool.toHistoryTool(cardId)
                 assistant = assistant.recordAssistantTool(call)
                 assistant = assistant.copy(media = assistant.media + artifacts(tool["artifacts"]))
                 continue
@@ -191,6 +191,7 @@ private fun parseCardHistory(
                         val detail = guidance[message.string("guidance_id")]
                         guidanceEntries += ChatEntry(
                             cardId, ChatRole.GUIDANCE, text = text, attachments = attachments,
+                            processOwnerId = assistant.id,
                             guidanceStatus = when {
                                 (detail?.get("ok") as? JsonPrimitive)?.booleanOrNull == false ||
                                     detail?.string("status") == "not_applied" -> GuidanceStatus.ERROR
@@ -199,6 +200,7 @@ private fun parseCardHistory(
                                 else -> GuidanceStatus.ERROR
                             },
                         )
+                        assistant = assistant.recordAssistantGuidance(cardId)
                     } else {
                         userEntries += ChatEntry(cardId, ChatRole.USER, text = text, attachments = attachments)
                     }
@@ -219,6 +221,7 @@ private fun parseCardHistory(
                         assistant = assistant.appendAssistantPart(AssistantPartKind.TEXT, text, cardId)
                         if (level == "final") finals += assistant.assistantParts.lastIndex
                     }
+                    if (message["retry_snapshot"] == JsonPrimitive(true)) assistant = assistant.sealAssistantAttempt()
                 }
             }
         }
@@ -237,16 +240,20 @@ private fun parseCardHistory(
 }
 
 private fun JsonObject.toHistoryTool(id: String): ToolCallUi = ToolCallUi(
-    callId = id,
+    callId = string("call_id").ifBlank { string("execution_id").ifBlank { id } },
     name = string("name"),
     arguments = string("arguments_text"),
     status = when (string("status").lowercase()) {
         "running" -> ToolStatus.RUNNING
         "completed", "success", "duplicate_reused" -> ToolStatus.SUCCESS
+        "cancelled" -> ToolStatus.CANCELLED
+        "timed_out_running", "stop_exit_unconfirmed", "cancelling" -> ToolStatus.STILL_RUNNING
+        "handed_off" -> ToolStatus.HANDED_OFF
         else -> ToolStatus.FAILED
     },
     resultPreview = string("result_text"),
     elapsedMs = number("elapsed_ms"),
+    executionId = string("execution_id"),
 )
 
 private fun JsonObject.historyUsage(): ChatUsageUi {

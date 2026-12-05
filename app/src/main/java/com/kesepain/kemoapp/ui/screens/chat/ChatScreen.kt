@@ -9,8 +9,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -52,24 +56,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,6 +70,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.FilledIconButton
@@ -109,7 +98,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
@@ -117,6 +108,15 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -128,10 +128,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kesepain.kemoapp.R
@@ -142,17 +151,22 @@ import com.kesepain.kemoapp.data.stream.ChatEntry
 import com.kesepain.kemoapp.data.stream.ChatAttachmentUi
 import com.kesepain.kemoapp.data.stream.ChatMediaUi
 import com.kesepain.kemoapp.data.stream.ChatRole
+import com.kesepain.kemoapp.data.stream.ChatContextUpdate
 import com.kesepain.kemoapp.data.stream.GuidanceStatus
 import com.kesepain.kemoapp.data.stream.ToolCallUi
 import com.kesepain.kemoapp.data.stream.ToolStatus
 import com.kesepain.kemoapp.ui.components.DetailBottomSheet
 import com.kesepain.kemoapp.ui.components.BackgroundPerformanceController
 import com.kesepain.kemoapp.ui.components.IllustratedEmptyState
+import com.kesepain.kemoapp.ui.components.KemoGlyph
+import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.SafeMarkdown
 import com.kesepain.kemoapp.ui.components.ChatMediaCard
+import com.kesepain.kemoapp.ui.components.fileGlyph
 import com.kesepain.kemoapp.ui.components.warmMarkdownState
 import com.kesepain.kemoapp.ui.screens.files.FilePreviewDialog
-import com.kesepain.kemoapp.ui.theme.LocalPhoneDesign
+import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
+import com.kesepain.kemoapp.ui.theme.LocalTabletDesign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -162,9 +176,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.io.File
+import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -199,10 +213,13 @@ internal fun ChatScreen(
     onLoadMedia: (String, String) -> Unit,
     onLoadAttachment: (String) -> Unit,
     fileActions: FileActions,
-    phone: PhoneChatControls? = null,
+    modifier: Modifier = Modifier,
+    controls: ChatControls? = null,
+    tablet: TabletChatControls? = null,
     sessionId: String = "",
+    contextUpdate: ChatContextUpdate? = null,
 ) {
-    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var input by (tablet?.draft ?: rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) })
     var filePreview by remember(sessionId) { mutableStateOf<RemoteFile?>(null) }
     val onPreviewAttachment: (String, String, String) -> Unit = { area, path, name ->
         filePreview = RemoteFile(if (area == "upload") FileArea.Upload else FileArea.Generated, path, name)
@@ -218,7 +235,7 @@ internal fun ChatScreen(
     val focusManager = LocalFocusManager.current
     val bottomThresholdPx = with(density) { 48.dp.roundToPx() }
     val imeBottom = WindowInsets.ime.getBottom(density)
-    val navigationBottom = if (phone != null) WindowInsets.navigationBarsIgnoringVisibility.getBottom(density) else 0
+    val navigationBottom = if (controls != null) WindowInsets.navigationBarsIgnoringVisibility.getBottom(density) else 0
     var chatBottomInWindow by remember { mutableIntStateOf(0) }
     val composerOffsetY = if (imeBottom > 0 && chatBottomInWindow > 0) {
         minOf(0, view.height - imeBottom - chatBottomInWindow + navigationBottom)
@@ -229,19 +246,19 @@ internal fun ChatScreen(
     val showJumpToBottom by remember {
         derivedStateOf { !autoFollow && listState.canScrollForward }
     }
-    val activeRunId = phone?.activeRunId.orEmpty()
-    val phoneLayout = phone != null
-    val liveAssistantId = if (phoneLayout) activeRunId.ifBlank {
+    val activeRunId = controls?.activeRunId.orEmpty()
+    val modernLayout = controls != null
+    val liveAssistantId = if (modernLayout) activeRunId.ifBlank {
         entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.id.orEmpty()
     } else entries.lastOrNull()?.id.orEmpty()
     var expandedTurns by rememberSaveable(sessionId) { mutableStateOf(arrayListOf<String>()) }
     var keepingProcessPosition by remember(sessionId) { mutableStateOf(false) }
-    val renderItems = remember(entries, streaming, phoneLayout, activeRunId, expandedTurns) {
-        buildChatRenderItems(entries, streaming, phoneLayout, activeRunId, expandedTurns.toSet())
+    val renderItems = remember(entries, streaming, modernLayout, activeRunId, expandedTurns) {
+        buildChatRenderItems(entries, streaming, modernLayout, activeRunId, expandedTurns.toSet())
     }
     val previousRender = remember(sessionId) { ChatRenderAnchor() }
     SideEffect {
-        if (phoneLayout && !autoFollow && previousRender.items !== renderItems) {
+        if (modernLayout && !autoFollow && previousRender.items !== renderItems) {
             val firstIndex = listState.firstVisibleItemIndex
             val firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }?.key
             foldedReadingAnchor(previousRender.items, renderItems, firstKey)?.let { listState.requestScrollToItem(it) }
@@ -250,20 +267,34 @@ internal fun ChatScreen(
     }
     var showModelSheet by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    var showContextDetails by rememberSaveable { mutableStateOf(false) }
+    var confirmUndo by remember(sessionId) { mutableStateOf(false) }
+    var showContextDetails by rememberSaveable(sessionId) { mutableStateOf(false) }
     val statusRoot = status as? JsonObject
-    val runtimeContext = statusRoot.obj("runtime").obj("context")
-    val overviewContext = statusRoot.obj("overview").obj("context")
-    val localTokenEstimate = entries.asReversed().firstNotNullOfOrNull { it.usage?.totalTokens } ?: 0
-    val tokenSnapshot = contextTokenSnapshot(
-        status = status,
-    )
-    val contextCapacity = tokenSnapshot.capacityTokens
-    val contextPercent = tokenSnapshot.percent
-    val reportedRounds = runtimeContext.long("rounds") ?: overviewContext.long("rounds") ?: 0L
-    val localRounds = entries.count { it.role == ChatRole.USER && (it.text.isNotBlank() || it.attachments.isNotEmpty()) }.toLong()
-    val rounds = maxOf(reportedRounds, localRounds)
-    val roundLimit = runtimeContext.long("round_limit") ?: overviewContext.long("round_limit") ?: 0L
+    val tokenSnapshot = remember(status, sessionId, contextUpdate) { contextTokenSnapshot(status, sessionId, contextUpdate) }
+    val commandsAvailable = controls?.let { it.available && !it.busy } == true &&
+        !streaming && pendingAttachments.isEmpty() && !attachmentUploading
+    val hasUserTurn = entries.any { it.role == ChatRole.USER }
+    val canUndoConversation = tablet != null && sessionId.startsWith("app-") && commandsAvailable && !chatClosed &&
+        entries.lastOrNull { it.role == ChatRole.USER }?.text?.isNotBlank() == true
+    val canCommand: (ChatCommand) -> Boolean = { command ->
+        when (command) {
+            ChatCommand.Workbench -> tablet != null
+            ChatCommand.Undo -> canUndoConversation
+            ChatCommand.Clear -> commandsAvailable && entries.isNotEmpty()
+            ChatCommand.Retry -> commandsAvailable && !chatClosed && hasUserTurn && entries.any { it.role == ChatRole.ASSISTANT }
+            ChatCommand.Compress -> commandsAvailable && !chatClosed && hasUserTurn
+            ChatCommand.New, ChatCommand.Save -> commandsAvailable
+        }
+    }
+    val modelEffort = reasoningEffort.takeIf { controls?.model?.isNotBlank() == true }.orEmpty()
+    val modelEfforts = reasoningEffortOptions.takeIf { controls?.model?.isNotBlank() == true }.orEmpty()
+    val effortEnabled = controls?.let { it.available && !it.busy } == true && !streaming && reasoningEffortAvailable && !reasoningEffortBusy
+    val modelEnabled = controls?.let { it.available && !it.busy && !it.modelsLoading } == true && !streaming
+    val openModels: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        showModelSheet = true
+        if (controls?.available == true) controls.onLoadModels()
+    }
 
     LaunchedEffect(isDragged) {
         if (isDragged) {
@@ -315,50 +346,25 @@ internal fun ChatScreen(
 
     val chatContent: @Composable () -> Unit = {
         Box(
-            Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+            modifier.fillMaxSize().onGloballyPositioned { coordinates ->
                 chatBottomInWindow = coordinates.boundsInWindow().bottom.roundToInt()
             },
         ) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                if (phone != null) {
-                    PhoneChatHeader(
-                        controls = phone,
-                        effort = reasoningEffort.takeIf { phone.model.isNotBlank() }.orEmpty(),
-                        streaming = streaming,
-                        onModels = {
-                            focusManager.clearFocus(force = true)
-                            showModelSheet = true
-                            if (phone.available) phone.onLoadModels()
-                        },
-                        onNew = {
-                            focusManager.clearFocus(force = true)
-                            onNewConversation()
-                        },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { focusManager.clearFocus(force = true); showContextDetails = true }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        val summary = when {
-                            contextCapacity <= 0L -> stringResource(R.string.phone_context_waiting, rounds)
-                            roundLimit <= 0L -> stringResource(R.string.phone_context_no_round_limit, rounds, contextPercent)
-                            else -> stringResource(R.string.chat_runtime_summary, rounds, roundLimit, contextPercent)
-                        }
-                        Text(
-                            summary,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+            Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (controls != null) {
+                    if (tablet != null) {
+                        TabletChatHeader(tablet.sessionTitle)
+                    } else {
+                        PhoneChatHeader(
+                            controls = controls,
+                            effort = modelEffort,
+                            streaming = streaming,
+                            onModels = openModels,
+                            onNew = {
+                                focusManager.clearFocus(force = true)
+                                onNewConversation()
+                            },
                         )
-                        if (contextCapacity > 0L) ContextProgressBar(contextPercent, Modifier.width(72.dp))
                     }
                 } else {
                     Row(
@@ -366,22 +372,7 @@ internal fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f).height(48.dp)
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { showContextDetails = true }
-                                .padding(horizontal = 4.dp, vertical = 3.dp),
-                            verticalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            Text(
-                                stringResource(R.string.chat_runtime_summary, rounds, roundLimit, contextPercent),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            ContextProgressBar(contextPercent)
-                        }
+                        Spacer(Modifier.weight(1f))
                         ReasoningEffortPicker(
                             value = reasoningEffort,
                             options = reasoningEffortOptions,
@@ -390,7 +381,7 @@ internal fun ChatScreen(
                             onValueChange = onReasoningEffortChange,
                         )
                         IconButton(onClick = { scope.launch { drawer.open() } }) {
-                            Icon(Icons.Default.History, stringResource(R.string.history))
+                            KemoIcon(KemoGlyph.History, stringResource(R.string.history))
                         }
                     }
                     HorizontalDivider(
@@ -400,7 +391,7 @@ internal fun ChatScreen(
                 }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f).pointerInput(focusManager) {
+                    modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(focusManager) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             // Do not consume the gesture: LazyColumn must keep its
@@ -411,16 +402,17 @@ internal fun ChatScreen(
                             }
                         }
                     },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    contentPadding = PaddingValues(
                         start = 16.dp,
-                        top = if (phone != null) 8.dp else 16.dp,
+                        top = if (controls != null) 8.dp else 16.dp,
                         end = 16.dp,
-                        bottom = if (phone != null) with(density) { composerHeightPx.toDp() } + 12.dp else 92.dp,
+                        bottom = if (controls != null) with(density) { composerHeightPx.toDp() } + 12.dp else 92.dp,
                     ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Top,
                 ) {
                     if (entries.isEmpty()) item {
-                        if (phone != null) PhoneChatGreeting()
+                        if (controls != null) PhoneChatGreeting()
                         else IllustratedEmptyState(stringResource(R.string.chat_greeting))
                     }
                     items(
@@ -471,21 +463,23 @@ internal fun ChatScreen(
                                     Box(Modifier.weight(1f)) {
                                         AssistantSegment(
                                             item.segment, streaming && item.segment.entryId == liveAssistantId,
-                                            onCopied, onLoadMedia, onDownloadMedia,
+                                            onCopied, onLoadMedia, onDownloadMedia, onLoadAttachment, onPreviewAttachment, onDownloadAttachment,
                                         )
                                     }
                                 }
                             }
                             is ChatRenderItem.Assistant -> {
-                                if (phoneLayout) {
+                                if (modernLayout) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Spacer(Modifier.width(48.dp))
                                         Box(Modifier.weight(1f)) {
-                                            AssistantSegment(item, streaming && item.entryId == liveAssistantId, onCopied, onLoadMedia, onDownloadMedia)
+                                            AssistantSegment(item, streaming && item.entryId == liveAssistantId, onCopied, onLoadMedia, onDownloadMedia,
+                                                onLoadAttachment, onPreviewAttachment, onDownloadAttachment)
                                         }
                                     }
                                 } else {
-                                    AssistantSegment(item, streaming && item.entryId == liveAssistantId, onCopied, onLoadMedia, onDownloadMedia)
+                                    AssistantSegment(item, streaming && item.entryId == liveAssistantId, onCopied, onLoadMedia, onDownloadMedia,
+                                        onLoadAttachment, onPreviewAttachment, onDownloadAttachment)
                                 }
                             }
                         }
@@ -507,28 +501,17 @@ internal fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
-                    Icon(Icons.Default.ArrowDownward, stringResource(R.string.jump_to_latest))
-                }
-            }
-            val commandsAvailable = phone?.let { it.available && !it.busy } == true &&
-                !streaming && pendingAttachments.isEmpty() && !attachmentUploading
-            val hasUserTurn = entries.any { it.role == ChatRole.USER }
-            val canCommand: (ChatCommand) -> Boolean = { command ->
-                commandsAvailable && when (command) {
-                    ChatCommand.Clear -> entries.isNotEmpty()
-                    ChatCommand.Retry -> !chatClosed && hasUserTurn && entries.any { it.role == ChatRole.ASSISTANT }
-                    ChatCommand.Compress -> !chatClosed && hasUserTurn
-                    ChatCommand.New, ChatCommand.Save -> true
+                    KemoIcon(KemoGlyph.Latest, stringResource(R.string.jump_to_latest))
                 }
             }
             ChatComposer(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .onSizeChanged { composerHeightPx = it.height }
                     .offset { androidx.compose.ui.unit.IntOffset(0, composerOffsetY) }
-                    .then(if (phone != null) Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility) else Modifier),
+                    .then(if (controls != null) Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility) else Modifier),
                 draft = input,
                 onDraftChanged = { input = it },
-                streaming = streaming,
+                streaming = streaming && (tablet == null || controls?.available == true),
                 chatClosed = chatClosed,
                 onClearConversation = { confirmClear = true },
                 onRetryLastResponse = { onRetryLastResponse(reasoningEffort) },
@@ -543,9 +526,11 @@ internal fun ChatScreen(
                         ChatCommand.Clear -> confirmClear = true
                         ChatCommand.Compress -> onCompressConversation()
                         ChatCommand.Retry -> onRetryLastResponse(reasoningEffort)
+                        ChatCommand.Undo -> confirmUndo = true
+                        ChatCommand.Workbench -> tablet?.onToggleWorkbench?.invoke()
                     }
                 },
-                sendAvailable = phone?.let { it.available && !it.busy } ?: true,
+                sendAvailable = controls?.let { it.available && !it.busy } ?: true,
                 attachments = pendingAttachments,
                 attachmentUploading = attachmentUploading,
                 guidanceSubmitting = guidanceSubmitting,
@@ -553,7 +538,24 @@ internal fun ChatScreen(
                 onAddAttachment = onAddAttachment,
                 onRemoveAttachment = onRemoveAttachment,
                 onStop = onStop,
-                onOpenReference = phone?.onOpenReference,
+                onOpenReference = controls?.onOpenReference,
+                tablet = tablet != null,
+                contextStatus = { chipModifier ->
+                    ComposerContextStatus(tokenSnapshot, chipModifier) {
+                        focusManager.clearFocus(force = true)
+                        showContextDetails = true
+                    }
+                },
+                tabletModelMenu = if (tablet != null && controls != null) {
+                    {
+                        TabletModelMenu(
+                            controls, modelEffort, modelEfforts, effortEnabled, modelEnabled, onReasoningEffortChange,
+                            modelsOpen = showModelSheet,
+                            onOpenModels = openModels,
+                            onCloseModels = { showModelSheet = false },
+                        )
+                    }
+                } else null,
             ) {
                 val value = input.text.trim()
                 if (value.isNotEmpty() || pendingAttachments.isNotEmpty()) {
@@ -564,19 +566,19 @@ internal fun ChatScreen(
         }
     }
 
-    if (phone == null) {
+    if (controls == null) {
         HistoryDrawer(drawer, historyUi, historyActions, content = chatContent)
     } else {
         chatContent()
-        if (showModelSheet) {
+        if (showModelSheet && tablet == null) {
             PhoneModelSheet(
-                controls = phone,
+                controls = controls,
                 effort = reasoningEffort,
-                efforts = if (phone.model.isNotBlank()) reasoningEffortOptions else emptyList(),
-                effortEnabled = phone.available && !streaming && reasoningEffortAvailable && !reasoningEffortBusy && !phone.busy,
+                efforts = modelEfforts,
+                effortEnabled = effortEnabled,
                 onEffort = onReasoningEffortChange,
                 onDismiss = { showModelSheet = false },
-                modelEnabled = phone.available && !streaming && !phone.busy && !phone.modelsLoading,
+                modelEnabled = modelEnabled,
             )
         }
     }
@@ -586,7 +588,7 @@ internal fun ChatScreen(
             title = { Text(stringResource(R.string.clear_conversation)) },
             text = { Text(stringResource(R.string.phone_clear_conversation_confirm)) },
             confirmButton = {
-                TextButton(enabled = !streaming && phone?.busy != true, onClick = {
+                TextButton(enabled = !streaming && controls?.busy != true, onClick = {
                     confirmClear = false
                     onClearConversation()
                 }) { Text(stringResource(R.string.clear_conversation)) }
@@ -596,19 +598,34 @@ internal fun ChatScreen(
             },
         )
     }
+    if (tablet != null && confirmUndo) {
+        AlertDialog(
+            onDismissRequest = { confirmUndo = false },
+            title = { Text(stringResource(R.string.tablet_undo_round)) },
+            text = { Text(stringResource(R.string.tablet_undo_confirm)) },
+            confirmButton = {
+                TextButton(enabled = canUndoConversation && input.text.isBlank(), onClick = {
+                    confirmUndo = false
+                    tablet.onUndoRound()
+                }) { Text(stringResource(R.string.tablet_undo_round)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 
     if (showContextDetails) {
+        val runtimeContext = statusRoot.obj("runtime").obj("context")
+        val overviewContext = statusRoot.obj("overview").obj("context")
+        val reportedRounds = runtimeContext.long("rounds") ?: overviewContext.long("rounds") ?: 0L
+        val localRounds = entries.count { it.role == ChatRole.USER && (it.text.isNotBlank() || it.attachments.isNotEmpty()) }
         DetailBottomSheet(
             title = stringResource(R.string.context_window_details),
             onDismissRequest = { showContextDetails = false },
         ) {
             ContextDetailsContent(
                 root = statusRoot,
-                fallbackRounds = rounds,
-                fallbackRoundLimit = roundLimit,
-                fallbackContextPercent = contextPercent,
-                fallbackContextCapacity = contextCapacity,
-                fallbackContextUsed = localTokenEstimate.toLong(),
+                fallbackRounds = maxOf(reportedRounds, localRounds.toLong()),
+                fallbackRoundLimit = runtimeContext.long("round_limit") ?: overviewContext.long("round_limit") ?: 0L,
                 tokenSnapshot = tokenSnapshot,
             )
         }
@@ -620,6 +637,51 @@ internal fun ChatScreen(
 }
 
 private class ChatRenderAnchor(var items: List<ChatRenderItem> = emptyList())
+
+@Composable
+private fun ComposerContextStatus(snapshot: ContextTokenSnapshotUi, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val unavailable = stringResource(R.string.context_data_unavailable)
+    val cacheRate = contextCacheRateLabel(snapshot.cacheHitRate)
+    val percent = snapshot.percent.takeIf { snapshot.available }
+    val contextUsage = stringResource(
+        R.string.chat_context_usage,
+        if (percent != null) stringResource(R.string.status_percent_value, percent) else unavailable,
+    )
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics {
+            role = Role.Button
+            stateDescription = contextUsage
+        },
+        shape = CircleShape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Row(
+            Modifier.heightIn(min = 32.dp).padding(start = 10.dp, end = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                stringResource(R.string.chat_cache_hit, cacheRate),
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            CircularProgressIndicator(
+                progress = { ((percent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f) },
+                modifier = Modifier.size(20.dp).clearAndSetSemantics { },
+                color = colors.onSurface,
+                trackColor = colors.surfaceContainerHighest,
+                strokeWidth = 3.dp,
+                strokeCap = StrokeCap.Round,
+            )
+        }
+    }
+}
 
 private fun LazyListState.isNearContentEnd(thresholdPx: Int): Boolean {
     val info = layoutInfo
@@ -636,28 +698,127 @@ private suspend fun LazyListState.followLatestContent(endAnchorIndex: Int) {
 }
 
 @Composable
-private fun ContextProgressBar(percent: Double, modifier: Modifier = Modifier) {
-    Box(
-        modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+private fun contextCacheRateLabel(rate: Double?): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val format = remember(locale) {
+        NumberFormat.getPercentInstance(locale).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }
+    }
+    return rate?.let(format::format) ?: stringResource(R.string.context_data_unavailable)
+}
+
+private data class ContextTokenRow(val label: String, val value: Long?, val color: Color)
+
+@Composable
+private fun ContextUsagePanel(snapshot: ContextTokenSnapshotUi) {
+    val colors = MaterialTheme.colorScheme
+    val unavailable = stringResource(R.string.context_data_unavailable)
+    val locale = LocalConfiguration.current.locales[0]
+    val countFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    fun count(value: Long?, estimate: Boolean = snapshot.estimated): String =
+        if (value == null) unavailable else (if (estimate) "~" else "") + countFormat.format(value)
+    val neutral = colors.onSurfaceVariant
+    val surface = colors.surfaceContainer
+    val rows = buildList {
+        add(ContextTokenRow(stringResource(R.string.context_system_prompt), snapshot.systemPromptTokens, lerp(surface, neutral, .53f)))
+        add(ContextTokenRow(stringResource(R.string.context_tool_definitions), snapshot.toolSchemaTokens, lerp(surface, neutral, .78f)))
+        add(ContextTokenRow(stringResource(R.string.context_conversation_summary), snapshot.historyTokens, colors.primary))
+        if ((snapshot.otherTokens ?: 0L) > 0) {
+            add(ContextTokenRow(stringResource(R.string.context_dynamic), snapshot.otherTokens, colors.onSurface))
+        }
+    }
+    val used = snapshot.totalTokens.takeIf { snapshot.available }
+    val percent = if (snapshot.available) stringResource(R.string.status_percent_value, snapshot.percent) else unavailable
+    val trackTotal = maxOf(used ?: 0L, snapshot.capacityTokens ?: 0L)
+    ContextDetailPanel(
+        title = stringResource(R.string.context_token_overview),
+        subtitle = when {
+            !snapshot.available -> ""
+            snapshot.estimated -> stringResource(R.string.context_runtime_estimate)
+            snapshot.measurement == "provider_reference" -> stringResource(R.string.context_measurement_provider)
+            else -> ""
+        },
     ) {
-        Box(
-            Modifier.fillMaxWidth((percent / 100.0).toFloat().coerceIn(0f, 1f))
-                .fillMaxHeight().background(MaterialTheme.colorScheme.primary),
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.context_used_percent, percent),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                stringResource(R.string.context_used_tokens, count(used), count(snapshot.capacityTokens, estimate = false)),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.surfaceContainerHighest)
+                .semantics {
+                    if (snapshot.available) {
+                        progressBarRangeInfo = ProgressBarRangeInfo(snapshot.percent.toFloat().coerceIn(0f, 100f), 0f..100f)
+                    }
+                },
+        ) {
+            if (snapshot.available) {
+                val trackWidth = maxWidth
+                Row(Modifier.fillMaxSize()) {
+                    var remaining = trackTotal
+                    for (row in rows) {
+                        val value = (row.value ?: 0).coerceAtMost(remaining)
+                        if (value > 0L) {
+                            Box(Modifier.width(trackWidth * (value.toDouble() / trackTotal).toFloat())
+                                .fillMaxHeight().background(row.color))
+                            remaining -= value
+                        }
+                    }
+                }
+            }
+        }
+        for (row in rows) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(row.color))
+                Text(row.label, Modifier.weight(1f).padding(start = 8.dp, end = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                Text(count(row.value.takeIf { snapshot.available }), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        val inputSource = when (snapshot.inputLimitSource) {
+            "max_input_tokens" -> R.string.context_limit_model_input
+            "context_window" -> R.string.context_limit_model_window
+            "configuration" -> if (snapshot.capabilityUnknown) R.string.context_limit_config_unknown else R.string.context_limit_config
+            else -> null
+        }
+        ContextMetricGrid(listOf(
+            ContextMetricUi(
+                stringResource(R.string.context_input_limit), count(snapshot.inputLimitTokens, estimate = false),
+                note = inputSource?.takeIf { snapshot.inputLimitTokens != null }?.let { stringResource(it) }.orEmpty(),
+            ),
+            ContextMetricUi(
+                stringResource(R.string.context_compression_threshold), count(snapshot.compressionThreshold, estimate = false),
+            ),
+        ))
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text(stringResource(R.string.context_total_cache_hit), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.context_session_cumulative),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Text(contextCacheRateLabel(snapshot.cacheHitRate), style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 
-private data class ContextMetricUi(val label: String, val value: String, val unit: String = "")
+private data class ContextMetricUi(val label: String, val value: String, val unit: String = "", val note: String = "")
 
 @Composable
 private fun ContextDetailsContent(
     root: JsonObject?,
     fallbackRounds: Long,
     fallbackRoundLimit: Long,
-    fallbackContextPercent: Double,
-    fallbackContextCapacity: Long,
-    fallbackContextUsed: Long,
     tokenSnapshot: ContextTokenSnapshotUi,
 ) {
     val overview = root.obj("overview")
@@ -673,17 +834,6 @@ private fun ContextDetailsContent(
     val runtimeContext = runtime.obj("context")
 
     val sessionId = runtime.text("session_id").ifBlank { overview.text("session_id") }
-    val systemTokens = tokenSnapshot.systemPromptTokens
-    val toolTokens = tokenSnapshot.toolSchemaTokens
-    val conversationTokens = tokenSnapshot.conversationTokens + tokenSnapshot.summaryTokens
-    // An explicit context_snapshot is authoritative even when it reports that
-    // the selected server-side session is unavailable. Do not combine a stale
-    // local usage estimate with zero-valued API breakdown fields: that was the
-    // source of the misleading "72K total / 0 components" panel.
-    val totalTokens = if (tokenSnapshot.available) tokenSnapshot.totalTokens else 0L
-    val capacityTokens = tokenSnapshot.capacityTokens.takeIf { it > 0L } ?: fallbackContextCapacity
-    val percent = if (tokenSnapshot.available) tokenSnapshot.percent else 0.0
-    val unavailableValue = stringResource(R.string.context_data_unavailable)
 
     val foregroundRounds = conversation.long("foreground_rounds")
         ?: runtimeContext.long("rounds")
@@ -692,9 +842,8 @@ private fun ContextDetailsContent(
     val sessionRounds = conversation.long("session_total_rounds")
         ?: overview.obj("context").long("session_total_rounds")
         ?: fallbackRounds
-    val toolCalls = conversation.long("session_tool_calls")
-        ?: conversation.long("total_tool_calls")
-        ?: 0L
+    val unknown = stringResource(R.string.context_data_unavailable)
+    fun metric(value: Long?) = value?.toString() ?: unknown
 
     if (sessionId.isNotBlank()) {
         Text(
@@ -706,6 +855,8 @@ private fun ContextDetailsContent(
         )
     }
 
+    ContextUsagePanel(tokenSnapshot)
+
     ContextDetailPanel(
         title = stringResource(R.string.context_injection_policy),
         subtitle = stringResource(R.string.context_read_only_snapshot),
@@ -714,37 +865,14 @@ private fun ContextDetailsContent(
             ContextInjectionBubble(
                 modifier = Modifier.weight(1f),
                 label = stringResource(R.string.context_perception_injection),
-                policy = contextInjectionPolicyLabel(injectionPolicy.text("perception")),
+                policy = injectionPolicy.text("perception"),
             )
             ContextInjectionBubble(
                 modifier = Modifier.weight(1f),
                 label = stringResource(R.string.context_expand_injection),
-                policy = contextInjectionPolicyLabel(injectionPolicy.text("expand")),
+                policy = injectionPolicy.text("expand"),
             )
         }
-    }
-
-    ContextDetailPanel(
-        title = stringResource(R.string.context_token_overview),
-        subtitle = stringResource(R.string.context_runtime_estimate),
-    ) {
-        ContextMetricGrid(
-            listOf(
-                ContextMetricUi(stringResource(R.string.context_system_prompt), if (tokenSnapshot.available) formatCompactCount(systemTokens) else unavailableValue, if (tokenSnapshot.available) "Token" else ""),
-                ContextMetricUi(stringResource(R.string.context_tool_definitions), if (tokenSnapshot.available) formatCompactCount(toolTokens) else unavailableValue, if (tokenSnapshot.available) "Token" else ""),
-                ContextMetricUi(stringResource(R.string.context_conversation_summary), if (tokenSnapshot.available) formatCompactCount(conversationTokens) else unavailableValue, if (tokenSnapshot.available) "Token" else ""),
-                ContextMetricUi(stringResource(R.string.context_current_total), if (tokenSnapshot.available) formatCompactCount(totalTokens) else unavailableValue, if (tokenSnapshot.available) "Token" else ""),
-                ContextMetricUi(stringResource(R.string.context_capacity_limit), formatCompactCount(capacityTokens), "Token"),
-            ),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.context_capacity), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                if (tokenSnapshot.available) stringResource(R.string.status_percent_value, percent) else unavailableValue,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-        ContextProgressBar(percent)
     }
 
     ContextDetailPanel(
@@ -752,13 +880,21 @@ private fun ContextDetailsContent(
         subtitle = stringResource(R.string.context_foreground_archive),
     ) {
         ContextMetricGrid(
-            listOf(
-                ContextMetricUi(stringResource(R.string.context_foreground_rounds), foregroundRounds.toString(), stringResource(R.string.context_unit_rounds)),
-                ContextMetricUi(stringResource(R.string.context_archived_rounds), archivedRounds.toString(), stringResource(R.string.context_unit_rounds)),
-                ContextMetricUi(stringResource(R.string.context_session_total_rounds), sessionRounds.toString(), stringResource(R.string.context_unit_rounds)),
-                ContextMetricUi(stringResource(R.string.context_tool_calls), toolCalls.toString(), stringResource(R.string.context_unit_times)),
-                ContextMetricUi(stringResource(R.string.status_rounds), "$fallbackRounds / $fallbackRoundLimit"),
-            ),
+            buildList {
+                val cards = stringResource(R.string.context_unit_cards)
+                val times = stringResource(R.string.context_unit_times)
+                add(ContextMetricUi(stringResource(R.string.context_active_cards), metric(tokenSnapshot.activeCards), cards))
+                add(ContextMetricUi(stringResource(R.string.context_history_cards), metric(tokenSnapshot.historyLastSeq), cards))
+                add(ContextMetricUi(stringResource(R.string.context_integration_count), metric(tokenSnapshot.integrationCount), times))
+                add(ContextMetricUi(stringResource(R.string.context_tool_calls), metric(tokenSnapshot.toolCalls), times))
+                if (conversation?.containsKey("foreground_rounds") == true || conversation?.containsKey("archived_rounds") == true) {
+                    val rounds = stringResource(R.string.context_unit_rounds)
+                    add(ContextMetricUi(stringResource(R.string.context_foreground_rounds), foregroundRounds.toString(), rounds))
+                    add(ContextMetricUi(stringResource(R.string.context_archived_rounds), archivedRounds.toString(), rounds))
+                    add(ContextMetricUi(stringResource(R.string.context_session_total_rounds), sessionRounds.toString(), rounds))
+                }
+                if (fallbackRoundLimit > 0) add(ContextMetricUi(stringResource(R.string.status_rounds), "$fallbackRounds / $fallbackRoundLimit"))
+            },
         )
     }
 
@@ -768,8 +904,8 @@ private fun ContextDetailsContent(
     ) {
         ContextMetricGrid(
             listOf(
-                ContextMetricUi(stringResource(R.string.context_active_plans), (tasks.long("active_plans") ?: 0L).toString(), stringResource(R.string.context_unit_items)),
-                ContextMetricUi(stringResource(R.string.context_waiting_crons), (tasks.long("waiting_crons") ?: 0L).toString(), stringResource(R.string.context_unit_items)),
+                ContextMetricUi(stringResource(R.string.context_active_plans), metric(tasks.long("active_plans")), stringResource(R.string.context_unit_items)),
+                ContextMetricUi(stringResource(R.string.context_waiting_crons), metric(tasks.long("waiting_crons")), stringResource(R.string.context_unit_items)),
             ),
         )
     }
@@ -780,9 +916,9 @@ private fun ContextDetailsContent(
     ) {
         ContextMetricGrid(
             listOf(
-                ContextMetricUi(stringResource(R.string.context_enabled_tools), (capabilities.long("tools_enabled") ?: 0L).toString(), stringResource(R.string.context_unit_count)),
-                ContextMetricUi(stringResource(R.string.context_disabled_tools), (capabilities.long("tools_disabled") ?: 0L).toString(), stringResource(R.string.context_unit_count)),
-                ContextMetricUi(stringResource(R.string.context_subagents), (capabilities.long("agents_enabled") ?: 0L).toString(), stringResource(R.string.context_unit_count)),
+                ContextMetricUi(stringResource(R.string.context_enabled_tools), metric(capabilities.long("tools_enabled")), stringResource(R.string.context_unit_count)),
+                ContextMetricUi(stringResource(R.string.context_disabled_tools), metric(capabilities.long("tools_disabled")), stringResource(R.string.context_unit_count)),
+                ContextMetricUi(stringResource(R.string.context_subagents), metric(capabilities.long("agents_enabled")), stringResource(R.string.context_unit_count)),
             ),
         )
     }
@@ -793,8 +929,8 @@ private fun ContextDetailsContent(
     ) {
         ContextMetricGrid(
             listOf(
-                ContextMetricUi(stringResource(R.string.context_enabled_knowledge), (knowledge.long("enabled") ?: 0L).toString(), stringResource(R.string.context_unit_items)),
-                ContextMetricUi(stringResource(R.string.context_disabled_knowledge), (knowledge.long("disabled") ?: 0L).toString(), stringResource(R.string.context_unit_items)),
+                ContextMetricUi(stringResource(R.string.context_enabled_knowledge), metric(knowledge.long("enabled")), stringResource(R.string.context_unit_items)),
+                ContextMetricUi(stringResource(R.string.context_disabled_knowledge), metric(knowledge.long("disabled")), stringResource(R.string.context_unit_items)),
             ),
         )
     }
@@ -805,9 +941,9 @@ private fun ContextDetailsContent(
     ) {
         ContextMetricGrid(
             listOf(
-                ContextMetricUi(stringResource(R.string.context_external_messages), (messages.long("connected") ?: 0L).toString(), stringResource(R.string.context_unit_count)),
-                ContextMetricUi(stringResource(R.string.context_connected_expands), (integrations.long("expands") ?: 0L).toString(), stringResource(R.string.context_unit_count)),
-                ContextMetricUi(stringResource(R.string.context_connected_senses), (integrations.long("senses") ?: 0L).toString(), stringResource(R.string.context_unit_count)),
+                ContextMetricUi(stringResource(R.string.context_external_messages), metric(messages.long("connected")), stringResource(R.string.context_unit_count)),
+                ContextMetricUi(stringResource(R.string.context_connected_expands), metric(integrations.long("expands")), stringResource(R.string.context_unit_count)),
+                ContextMetricUi(stringResource(R.string.context_connected_senses), metric(integrations.long("senses")), stringResource(R.string.context_unit_count)),
             ),
         )
     }
@@ -827,7 +963,7 @@ private fun ContextDetailPanel(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(
+                if (subtitle.isNotBlank()) Text(
                     subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -841,17 +977,24 @@ private fun ContextDetailPanel(
 
 @Composable
 private fun ContextInjectionBubble(modifier: Modifier, label: String, policy: String) {
+    val (title, detail) = when (policy.lowercase()) {
+        "round" -> R.string.context_injection_per_round to R.string.context_fixed_snapshot
+        "dynamic", "request", "realtime" -> R.string.context_injection_per_request to R.string.context_latest_snapshot
+        "off", "disabled", "none" -> R.string.context_injection_disabled to R.string.context_not_injected
+        else -> null to null
+    }
     Surface(modifier = modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(policy, style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(R.string.context_fixed_snapshot), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title?.let { stringResource(it) } ?: policy.ifBlank { stringResource(R.string.context_data_unavailable) }, style = MaterialTheme.typography.titleSmall)
+            if (detail != null) Text(stringResource(detail), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun ContextMetricGrid(items: List<ContextMetricUi>) {
+    val unavailable = stringResource(R.string.context_data_unavailable)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(2).forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -865,7 +1008,7 @@ private fun ContextMetricGrid(items: List<ContextMetricUi>) {
                             Text(item.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text(item.value, style = MaterialTheme.typography.titleMedium)
-                                if (item.unit.isNotBlank()) {
+                                if (item.unit.isNotBlank() && item.value != unavailable) {
                                     Text(
                                         item.unit,
                                         style = MaterialTheme.typography.labelSmall,
@@ -874,6 +1017,7 @@ private fun ContextMetricGrid(items: List<ContextMetricUi>) {
                                     )
                                 }
                             }
+                            if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -883,19 +1027,6 @@ private fun ContextMetricGrid(items: List<ContextMetricUi>) {
     }
 }
 
-@Composable
-private fun contextInjectionPolicyLabel(value: String): String = when (value.lowercase()) {
-    "round" -> stringResource(R.string.context_injection_per_round)
-    "request", "realtime" -> stringResource(R.string.context_injection_per_request)
-    "off", "disabled", "none" -> stringResource(R.string.context_injection_disabled)
-    else -> value.ifBlank { "—" }
-}
-
-private fun formatCompactCount(value: Long): String = when {
-    value >= 1_000_000L -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
-    value >= 1_000L -> String.format(Locale.US, "%.1fK", value / 1_000.0)
-    else -> value.toString()
-}
 
 @Composable
 private fun UserBubble(
@@ -913,7 +1044,7 @@ private fun UserBubble(
             onCopied()
         }
     }
-    val phone = LocalPhoneDesign.current
+    val phone = LocalKemoDesign.current
     val width = if (phone && entry.attachments.isEmpty()) {
         Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp.dp - 32.dp) * .86f)
     } else Modifier.fillMaxWidth(.86f)
@@ -1048,12 +1179,7 @@ private fun ChatAttachmentContent(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.InsertDriveFile,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(21.dp),
-                )
+                KemoIcon(fileGlyph(attachment.name, attachment.mimeType), null, Modifier.size(21.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                     Text(
                         attachment.name,
@@ -1110,9 +1236,25 @@ private fun AssistantSegment(
     onCopied: () -> Unit,
     onLoadMedia: (String, String) -> Unit,
     onDownloadMedia: (String) -> Unit,
+    onLoadAttachment: (String) -> Unit,
+    onPreviewAttachment: (String, String, String) -> Unit,
+    onDownloadAttachment: (String) -> Unit,
 ) {
     when (item) {
-        is ChatRenderItem.AssistantMeta -> AssistantMetaSegment(item, streaming, onCopied)
+        is ChatRenderItem.AssistantMeta -> AssistantMetaSegment(
+            item, streaming && item.reasoningLive, onCopied,
+        )
+        is ChatRenderItem.AssistantRetry -> AssistantSegmentSurface(item.first, item.last, onLongCopy = {}) {
+            Text(
+                stringResource(R.string.chat_retry_snapshot, item.attempt),
+                modifier = Modifier.padding(vertical = 8.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is ChatRenderItem.AssistantGuidance -> GuidanceBubble(
+            item.entry, onCopied, onLoadAttachment, onPreviewAttachment, onDownloadAttachment,
+        )
         is ChatRenderItem.AssistantMarkdown -> AssistantMarkdownSegment(item, onCopied)
         is ChatRenderItem.AssistantMedia -> AssistantMediaSegment(item, onLoadMedia, onDownloadMedia)
         is ChatRenderItem.AssistantPlaceholder -> AssistantPlaceholderSegment(item)
@@ -1125,7 +1267,7 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
     val entry = item.entry
     var reasoningExpanded by rememberSaveable(item.key) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    val reply = if (LocalPhoneDesign.current) entry.assistantFinal?.text ?: entry.text else entry.text
+    val reply = if (LocalKemoDesign.current) entry.assistantFinal?.text ?: entry.text else entry.text
     val copyReply = remember(reply, onCopied) {
         {
             if (reply.isNotBlank()) {
@@ -1139,8 +1281,8 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
     AssistantSegmentSurface(item.first, item.last, copyReply) {
         Column(
             Modifier.padding(
-                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
-                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                start = if (LocalKemoDesign.current) 0.dp else 14.dp,
+                end = if (LocalKemoDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 2.dp,
             ),
@@ -1153,20 +1295,20 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
                             Modifier.fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
                                 .clickable { reasoningExpanded = !reasoningExpanded }
-                                .then(if (LocalPhoneDesign.current) Modifier.heightIn(min = 48.dp) else Modifier)
+                                .then(if (LocalKemoDesign.current) Modifier.heightIn(min = 48.dp) else Modifier)
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Psychology, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                            KemoIcon(KemoGlyph.Model, null, Modifier.size(18.dp))
                             Text(stringResource(R.string.reasoning_process), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(start = 7.dp).weight(1f))
                             if (streaming) {
                                 CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.size(8.dp))
                             }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            KemoIcon(
+                                if (reasoningExpanded) KemoGlyph.Collapse else KemoGlyph.Expand,
                                 null,
-                                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (reasoningExpanded) 90f else 0f },
+                                Modifier.size(18.dp),
                             )
                         }
                         if (reasoningExpanded) {
@@ -1184,7 +1326,6 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
                 }
             }
             item.tools.forEach { ToolCallCard(it) }
-            if (item.dividerAfter) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -1203,14 +1344,15 @@ private fun AssistantMarkdownSegment(item: ChatRenderItem.AssistantMarkdown, onC
     AssistantSegmentSurface(item.first, item.last, copyReply) {
         Box(
             Modifier.padding(
-                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
-                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                start = if (LocalKemoDesign.current) 0.dp else 14.dp,
+                end = if (LocalKemoDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 2.dp,
             ),
         ) {
             if (item.liveTail) {
-                Text(
+                if (LocalTabletDesign.current) TabletLiveTail(item.block)
+                else Text(
                     item.block,
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
@@ -1224,6 +1366,30 @@ private fun AssistantMarkdownSegment(item: ChatRenderItem.AssistantMarkdown, onC
 }
 
 @Composable
+private fun TabletLiveTail(text: String) {
+    var previous by remember { mutableStateOf(text) }
+    val ink = remember { Animatable(1f) }
+    val start = if (text.startsWith(previous) && text.length > previous.length) previous.length else text.length
+    val freshFrom = remember(text) { start }
+    LaunchedEffect(text) {
+        previous = text
+        if (freshFrom < text.length) {
+            ink.snapTo(.65f)
+            ink.animateTo(1f, tween(120))
+        } else ink.snapTo(1f)
+    }
+    val color = MaterialTheme.colorScheme.onSurface
+    Text(
+        buildAnnotatedString {
+            append(text.substring(0, freshFrom))
+            withStyle(SpanStyle(color = color.copy(alpha = ink.value))) { append(text.substring(freshFrom)) }
+        },
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
+    )
+}
+
+@Composable
 private fun AssistantMediaSegment(
     item: ChatRenderItem.AssistantMedia,
     onLoadMedia: (String, String) -> Unit,
@@ -1232,8 +1398,8 @@ private fun AssistantMediaSegment(
     AssistantSegmentSurface(item.first, item.last, onLongCopy = {}) {
         Column(
             Modifier.padding(
-                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
-                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                start = if (LocalKemoDesign.current) 0.dp else 14.dp,
+                end = if (LocalKemoDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 6.dp,
             ),
@@ -1254,8 +1420,8 @@ private fun AssistantPlaceholderSegment(item: ChatRenderItem.AssistantPlaceholde
     AssistantSegmentSurface(item.first, item.last, onLongCopy = {}) {
         Row(
             Modifier.padding(
-                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
-                end = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                start = if (LocalKemoDesign.current) 0.dp else 14.dp,
+                end = if (LocalKemoDesign.current) 0.dp else 14.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = if (item.last) 14.dp else 2.dp,
             ),
@@ -1271,7 +1437,7 @@ private fun AssistantPlaceholderSegment(item: ChatRenderItem.AssistantPlaceholde
 @Composable
 private fun AssistantFooterSegment(item: ChatRenderItem.AssistantFooter, onCopied: () -> Unit) {
     val entry = item.entry
-    val phone = LocalPhoneDesign.current
+    val phone = LocalKemoDesign.current
     val reply = if (phone) entry.assistantFinal?.text ?: entry.text else entry.text
     var copied by rememberSaveable(entry.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -1296,7 +1462,7 @@ private fun AssistantFooterSegment(item: ChatRenderItem.AssistantFooter, onCopie
     AssistantSegmentSurface(item.first, item.last, copyReply) {
         Column(
             Modifier.padding(
-                start = if (LocalPhoneDesign.current) 0.dp else 14.dp,
+                start = if (LocalKemoDesign.current) 0.dp else 14.dp,
                 end = 10.dp,
                 top = if (item.first) 14.dp else 2.dp,
                 bottom = 8.dp,
@@ -1320,12 +1486,11 @@ private fun AssistantFooterSegment(item: ChatRenderItem.AssistantFooter, onCopie
                 } else {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) { stats() }
                 }
-                IconButton(onClick = copyReply, enabled = reply.isNotBlank(), modifier = Modifier.size(if (phone) 48.dp else 40.dp)) {
-                    Icon(
-                        if (copied) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
-                        stringResource(if (copied) R.string.feedback_copied else R.string.copy_reply),
-                        modifier = Modifier.size(17.dp).graphicsLayer { scaleX = copyScale; scaleY = copyScale },
-                    )
+                val canCopy = reply.isNotBlank()
+                IconButton(onClick = copyReply, enabled = canCopy, modifier = Modifier.size(if (phone) 48.dp else 40.dp)) {
+                    val iconModifier = Modifier.size(17.dp).graphicsLayer { scaleX = copyScale; scaleY = copyScale }
+                    if (copied) Icon(Icons.Default.CheckCircle, stringResource(R.string.feedback_copied), iconModifier)
+                    else KemoIcon(KemoGlyph.Copy, stringResource(R.string.copy_reply), iconModifier, enabled = canCopy)
                 }
             }
         }
@@ -1339,7 +1504,7 @@ private fun AssistantSegmentSurface(
     onLongCopy: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    if (LocalPhoneDesign.current) {
+    if (LocalKemoDesign.current) {
         Box(
             Modifier.fillMaxWidth()
                 .padding(bottom = if (last) 14.dp else 0.dp)
@@ -1370,15 +1535,15 @@ private fun formatElapsed(milliseconds: Long): String = when {
 
 @Composable
 private fun ToolCallCard(tool: ToolCallUi) {
-    var expanded by rememberSaveable(tool.callId) { mutableStateOf(false) }
-    var nowMs by remember(tool.callId) { mutableLongStateOf(System.currentTimeMillis()) }
+    var expanded by rememberSaveable(tool.key) { mutableStateOf(false) }
+    var nowMs by remember(tool.key) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(tool.status, tool.startedAtMs) {
-        while (tool.status == ToolStatus.RUNNING) {
+        while (tool.status == ToolStatus.RUNNING && tool.startedAtMs > 0) {
             nowMs = System.currentTimeMillis()
             delay(1_000)
         }
     }
-    val elapsedMs = if (tool.status == ToolStatus.RUNNING) {
+    val elapsedMs = if (tool.status == ToolStatus.RUNNING && tool.startedAtMs > 0) {
         (nowMs - tool.startedAtMs).coerceAtLeast(0)
     } else tool.elapsedMs.coerceAtLeast(0)
     val showResult = tool.status != ToolStatus.RUNNING && tool.resultPreview.isNotBlank()
@@ -1394,7 +1559,7 @@ private fun ToolCallCard(tool: ToolCallUi) {
                 modifier = Modifier.fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
                     .clickable { expanded = !expanded }
-                    .then(if (LocalPhoneDesign.current) Modifier.heightIn(min = 48.dp) else Modifier)
+                    .then(if (LocalKemoDesign.current) Modifier.heightIn(min = 48.dp) else Modifier)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1417,15 +1582,18 @@ private fun ToolCallCard(tool: ToolCallUi) {
                     ToolStatus.RUNNING -> CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
                     ToolStatus.SUCCESS -> Icon(Icons.Default.CheckCircle, stringResource(R.string.tool_success), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     ToolStatus.FAILED -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.tool_failed), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    ToolStatus.CANCELLED, ToolStatus.STILL_RUNNING, ToolStatus.HANDED_OFF -> Text(
+                        stringResource(when (tool.status) {
+                            ToolStatus.CANCELLED -> R.string.tool_cancelled
+                            ToolStatus.HANDED_OFF -> R.string.tool_handed_off
+                            else -> R.string.tool_exit_unconfirmed
+                        }),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Spacer(Modifier.size(8.dp))
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    null,
-                    modifier = Modifier.size(18.dp).graphicsLayer {
-                        rotationZ = if (expanded) 90f else 0f
-                    },
-                )
+                KemoIcon(if (expanded) KemoGlyph.Collapse else KemoGlyph.Expand, null, Modifier.size(18.dp))
             }
             if (expanded) {
                 Column(
@@ -1485,6 +1653,7 @@ private fun ReasoningEffortPicker(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChatComposer(
     modifier: Modifier = Modifier,
@@ -1507,6 +1676,9 @@ private fun ChatComposer(
     onRemoveAttachment: (String) -> Unit,
     onStop: () -> Unit,
     onOpenReference: (() -> Unit)?,
+    tablet: Boolean,
+    contextStatus: @Composable (Modifier) -> Unit,
+    tabletModelMenu: (@Composable () -> Unit)?,
     onSend: () -> Unit,
 ) {
     val phone = onOpenReference != null
@@ -1537,19 +1709,21 @@ private fun ChatComposer(
     LaunchedEffect(text) {
         inputScrollState.scrollTo(inputScrollState.maxValue)
     }
-    val matches = if (phone) ChatCommand.matches(text) else emptyList()
-    val exact = if (phone) ChatCommand.exact(text) else null
-    val canSend = sendAvailable && !attachmentUploading && !guidanceSubmitting && !chatStopping &&
-        when {
-            exact != null -> canCommand(exact)
-            matches.isNotEmpty() -> false
-            else -> hasInput && !chatClosed
-        }
+    val matches = if (phone) ChatCommand.matches(text, tablet) else emptyList()
+    val exact = if (phone) ChatCommand.exact(text, tablet) else null
+    val canSend = when {
+        exact == ChatCommand.Workbench -> canCommand(exact)
+        !sendAvailable || attachmentUploading || guidanceSubmitting || chatStopping -> false
+        exact != null -> canCommand(exact)
+        matches.isNotEmpty() -> false
+        else -> hasInput && !chatClosed
+    }
     fun runCommand(command: ChatCommand) {
         if (!canCommand(command)) return
-        onCommand(command)
+        // Finish IME composition before the command clears the draft.
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
+        onCommand(command)
     }
     fun submit() {
         if (!canSend) return
@@ -1583,8 +1757,8 @@ private fun ChatComposer(
                                     )
                                 },
                                 trailingIcon = {
-                                    Icon(
-                                        Icons.Default.Close,
+                                    KemoIcon(
+                                        KemoGlyph.Close,
                                         stringResource(R.string.remove_attachment),
                                         Modifier.size(16.dp),
                                     )
@@ -1599,7 +1773,7 @@ private fun ChatComposer(
         val attachmentChoices: @Composable () -> Unit = {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.take_photo)) },
-                leadingIcon = { Icon(Icons.Default.CameraAlt, null) },
+                leadingIcon = { KemoIcon(KemoGlyph.Camera, null) },
                 onClick = {
                     attachmentMenuExpanded = false
                     val uri = createCameraImageUri(context)
@@ -1609,7 +1783,7 @@ private fun ChatComposer(
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.choose_gallery)) },
-                leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
+                leadingIcon = { KemoIcon(KemoGlyph.Gallery, null) },
                 onClick = {
                     attachmentMenuExpanded = false
                     galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -1617,13 +1791,14 @@ private fun ChatComposer(
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.choose_file)) },
-                leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                leadingIcon = { KemoIcon(KemoGlyph.Folder, null) },
                 onClick = {
                     attachmentMenuExpanded = false
                     filePicker.launch(arrayOf("*/*"))
                 },
             )
         }
+        val canAttach = !attachmentUploading && (!phone || !chatClosed) && (!tablet || sendAvailable)
         val attachmentButton: @Composable () -> Unit = {
             Box {
                 IconButton(
@@ -1634,27 +1809,40 @@ private fun ChatComposer(
                         }
                         attachmentMenuExpanded = true
                     },
-                    enabled = !attachmentUploading && (!phone || !chatClosed),
+                    enabled = canAttach,
                     colors = if (phone) IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     else IconButtonDefaults.iconButtonColors(),
                 ) {
                     if (attachmentUploading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Icon(if (phone) Icons.Default.Add else Icons.Default.AttachFile, stringResource(R.string.add_attachment))
+                    else KemoIcon(KemoGlyph.Attachment, stringResource(R.string.add_attachment), enabled = canAttach)
                 }
-                if (!phone) DropdownMenu(expanded = attachmentMenuExpanded, onDismissRequest = { attachmentMenuExpanded = false }) {
+                if (!phone || tablet) DropdownMenu(expanded = attachmentMenuExpanded, onDismissRequest = { attachmentMenuExpanded = false }) {
                     attachmentChoices()
                 }
             }
         }
         val input: @Composable (Modifier) -> Unit = { fieldModifier ->
-            val hint = stringResource(if (phone && streaming) R.string.phone_guidance_hint else R.string.chat_hint)
+            val hint = stringResource(when {
+                phone && streaming -> R.string.phone_guidance_hint
+                tablet -> R.string.tablet_chat_hint
+                else -> R.string.chat_hint
+            })
             BasicTextField(
                 value = draft,
                 onValueChange = onDraftChanged,
-                enabled = !phone || !chatClosed || sendAvailable,
+                enabled = tablet || !phone || !chatClosed || sendAvailable,
                 modifier = fieldModifier
                     .heightIn(min = if (phone) 42.dp else 56.dp, max = if (phone) 144.dp else 280.dp)
                     .verticalScroll(inputScrollState)
+                    .then(if (tablet) Modifier.onPreviewKeyEvent { event ->
+                        val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                        if (!enter || event.isShiftPressed || event.isCtrlPressed || event.isAltPressed ||
+                            event.isMetaPressed || draft.composition != null || event.nativeKeyEvent.deviceId == -1
+                        ) false else {
+                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) submit()
+                            true
+                        }
+                    } else Modifier)
                     .onFocusChanged { focused = it.hasFocus }
                     .semantics { contentDescription = hint },
                 singleLine = false,
@@ -1679,20 +1867,34 @@ private fun ChatComposer(
             val shape = RoundedCornerShape(24.dp)
             val showSend = !streaming || hasInput || guidanceSubmitting
             if (focused && matches.isNotEmpty()) {
+                val backslash = text.trimStart().startsWith('\\')
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     color = colors.surfaceContainerHigh, shape = MaterialTheme.shapes.large,
                 ) {
                     Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                         matches.forEach { command ->
+                            val enabled = canCommand(command)
                             DropdownMenuItem(
+                                leadingIcon = {
+                                    when (command) {
+                                        ChatCommand.New -> KemoIcon(KemoGlyph.NewChat, null, enabled = enabled)
+                                        ChatCommand.Compress -> KemoIcon(KemoGlyph.Compress, null, enabled = enabled)
+                                        ChatCommand.Undo -> KemoIcon(KemoGlyph.UndoRound, null, enabled = enabled)
+                                        ChatCommand.Workbench -> KemoIcon(KemoGlyph.Workbench, null, enabled = enabled)
+                                        ChatCommand.Save -> KemoIcon(KemoGlyph.History, null, enabled = enabled)
+                                        ChatCommand.Clear -> KemoIcon(KemoGlyph.Delete, null, enabled = enabled)
+                                        ChatCommand.Retry -> KemoIcon(KemoGlyph.Regenerate, null, enabled = enabled)
+                                    }
+                                },
                                 text = {
                                     Column {
-                                        Text("${command.token}  ${stringResource(command.label)}", style = MaterialTheme.typography.titleSmall)
+                                        val token = if (backslash) command.token.replaceFirstChar { '\\' } else command.token
+                                        Text("$token  ${stringResource(command.label)}", style = MaterialTheme.typography.titleSmall)
                                         Text(stringResource(command.detail), style = MaterialTheme.typography.bodySmall)
                                     }
                                 },
-                                enabled = canCommand(command),
+                                enabled = enabled,
                                 onClick = { runCommand(command) },
                             )
                         }
@@ -1707,39 +1909,60 @@ private fun ChatComposer(
                     .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
                 input(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    attachmentButton()
-                    TextButton(onClick = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        onOpenReference?.invoke()
-                    }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.phone_reference), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (streaming) {
-                        FilledIconButton(
-                            onClick = onStop,
-                            enabled = !chatStopping,
-                            modifier = Modifier.size(48.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
-                        ) {
-                            if (chatStopping) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onErrorContainer)
-                            else Icon(Icons.Default.Stop, stringResource(R.string.stop_generation), Modifier.size(20.dp))
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        attachmentButton()
+                        TextButton(onClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onOpenReference?.invoke()
+                        }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            KemoIcon(KemoGlyph.Knowledge, null, Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.phone_reference), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (streaming && showSend) Spacer(Modifier.width(4.dp))
-                    if (showSend) {
-                        FilledIconButton(onClick = ::submit, enabled = canSend, modifier = Modifier.size(48.dp)) {
-                            if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Default.ArrowUpward, stringResource(if (streaming) R.string.send_guidance else R.string.send))
+                    Spacer(Modifier.weight(1f))
+                    if (tabletModelMenu != null) {
+                        Box(Modifier.padding(end = 6.dp)) {
+                            tabletModelMenu()
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        contextStatus(Modifier.weight(1f, fill = false).padding(end = 6.dp))
+                        if (streaming) {
+                            FilledIconButton(
+                                onClick = onStop,
+                                enabled = !chatStopping,
+                                modifier = Modifier.size(48.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
+                            ) {
+                                if (chatStopping) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onErrorContainer)
+                                else KemoIcon(
+                                    KemoGlyph.Stop, stringResource(R.string.stop_generation), Modifier.size(20.dp),
+                                    tint = LocalContentColor.current,
+                                )
+                            }
+                        }
+                        if (streaming && showSend) Spacer(Modifier.width(4.dp))
+                        if (showSend) {
+                            FilledIconButton(onClick = ::submit, enabled = canSend, modifier = Modifier.size(48.dp)) {
+                                if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else KemoIcon(
+                                    if (streaming) KemoGlyph.Guidance else KemoGlyph.Send,
+                                    stringResource(if (streaming) R.string.send_guidance else R.string.send),
+                                    tint = LocalContentColor.current,
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (attachmentMenuExpanded) {
+            if (attachmentMenuExpanded && !tablet) {
                 DetailBottomSheet(stringResource(R.string.add_attachment), onDismissRequest = { attachmentMenuExpanded = false }) {
                     attachmentChoices()
                 }
@@ -1756,23 +1979,37 @@ private fun ChatComposer(
                     if (streaming) {
                         IconButton(onClick = ::submit, enabled = canSend) {
                             if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send_guidance), tint = MaterialTheme.colorScheme.tertiary)
+                            else KemoIcon(KemoGlyph.Guidance, stringResource(R.string.send_guidance), enabled = canSend)
                         }
                     } else {
                         Box {
-                            IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.quick_actions)) }
+                            IconButton(onClick = { menuExpanded = true }) { KemoIcon(KemoGlyph.More, stringResource(R.string.quick_actions)) }
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.clear_conversation)) }, onClick = { menuExpanded = false; onClearConversation() })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.clear_conversation)) },
+                                    leadingIcon = { KemoIcon(KemoGlyph.Delete, null) },
+                                    onClick = { menuExpanded = false; onClearConversation() },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.regenerate_response)) },
+                                    leadingIcon = { KemoIcon(KemoGlyph.Regenerate, null, enabled = !chatClosed) },
                                     onClick = { menuExpanded = false; onRetryLastResponse() },
                                     enabled = !chatClosed,
                                 )
-                                DropdownMenuItem(text = { Text(stringResource(R.string.compress_context)) }, onClick = { menuExpanded = false; onCompressConversation() })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.save_and_new)) }, onClick = { menuExpanded = false; onSaveAndNewConversation() })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.compress_context)) },
+                                    leadingIcon = { KemoIcon(KemoGlyph.Compress, null) },
+                                    onClick = { menuExpanded = false; onCompressConversation() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.save_and_new)) },
+                                    leadingIcon = { KemoIcon(KemoGlyph.History, null) },
+                                    onClick = { menuExpanded = false; onSaveAndNewConversation() },
+                                )
                             }
                         }
                     }
+                    contextStatus(Modifier)
                 }
                 IconButton(
                     onClick = if (streaming) onStop else ::submit,
@@ -1785,10 +2022,11 @@ private fun ChatComposer(
                     if (streaming && chatStopping) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onErrorContainer)
                     } else {
-                        Icon(
-                            if (streaming) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                        KemoIcon(
+                            if (streaming) KemoGlyph.Stop else KemoGlyph.Send,
                             stringResource(if (streaming) R.string.stop_generation else R.string.send),
                             tint = if (streaming) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
+                            enabled = streaming || canSend,
                         )
                     }
                 }
@@ -1805,5 +2043,4 @@ private fun createCameraImageUri(context: Context): Uri {
 
 private fun JsonObject?.obj(key: String): JsonObject? = this?.get(key) as? JsonObject
 private fun JsonObject?.text(key: String): String = (this?.get(key) as? JsonPrimitive)?.contentOrNull.orEmpty()
-private fun JsonObject?.decimal(key: String): Double? = (this?.get(key) as? JsonPrimitive)?.doubleOrNull
 private fun JsonObject?.long(key: String): Long? = (this?.get(key) as? JsonPrimitive)?.longOrNull
