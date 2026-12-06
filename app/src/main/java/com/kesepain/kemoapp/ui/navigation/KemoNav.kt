@@ -97,6 +97,8 @@ import com.kesepain.kemoapp.ui.screens.files.FileActions
 import com.kesepain.kemoapp.ui.screens.files.RemoteFilePreview
 import com.kesepain.kemoapp.ui.screens.modules.ModulesScreen
 import com.kesepain.kemoapp.ui.screens.settings.APP_EASTER_EGG_ROUTE
+import com.kesepain.kemoapp.ui.screens.settings.AboutLicenseDocument
+import com.kesepain.kemoapp.ui.screens.settings.AboutLicenseScreen
 import com.kesepain.kemoapp.ui.screens.settings.AppAboutScreen
 import com.kesepain.kemoapp.ui.screens.settings.AppEasterEggScreen
 import com.kesepain.kemoapp.ui.screens.settings.AppSettingsScreen
@@ -357,7 +359,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     checkingConnection = "check:connection" in pendingKeys,
                     onCheckConnection = viewModel::checkCurrentConnection,
                     footer = {
-                        if (!modern) settingsLinks(phone = false, state.preferences.notifications, state.versions, onOpenPage, onLockApp)
+                        if (!modern) settingsLinks(phone = false, state.preferences.notifications, onOpenPage, onLockApp, state.versions)
                     },
                 )
             }
@@ -415,6 +417,9 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     onDownloadUpdate = viewModel::downloadAppUpdate,
                     onInstallUpdate = viewModel::installDownloadedUpdate,
                 )
+            }
+            else -> AboutLicenseDocument.entries.firstOrNull { it.route == page }?.let {
+                AboutLicenseScreen(it)
             }
         }
     }
@@ -652,6 +657,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                                         appendReference(file)
                                         dismissOverlay()
                                     },
+                                    maintainerAvatar = appAbout.avatarBytes,
                                     onPreview = openPreview,
                                     detail = detail,
                                     onDetail = { detail = it },
@@ -734,10 +740,11 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     onDrawer = openDrawer,
                 ) {
                     WorkbenchContent(workbenchSection, state, viewModel, pendingKeys, fileActions, { fileBrowser(null) },
-                        onOpenPage, onLockApp, tablet = false, onReference = null)
+                        onOpenPage, onLockApp, tablet = false, onReference = null, maintainerAvatar = appAbout.avatarBytes)
                 }
             }
-            for (page in listOf("profile", "settings", "app-settings", "notifications", "security", "models", "agent-config", "versions", "app-about")) {
+            val settingsPages = listOf("profile", "settings", "app-settings", "notifications", "security", "models", "agent-config", "versions", "app-about")
+            for (page in settingsPages + AboutLicenseDocument.entries.map { it.route }) {
                 composable(page) {
                     settingsPage(page, false, { accountId ->
                         editingAccountId = accountId
@@ -811,8 +818,8 @@ private fun phonePageTitle(route: String): Int = when (route) {
     "agent-config" -> R.string.agent_configuration
     "models" -> R.string.models
     "versions" -> R.string.about_framework_version
-    "app-about" -> R.string.about
-    else -> R.string.app_name
+    "app-about" -> R.string.about_app_version
+    else -> AboutLicenseDocument.entries.firstOrNull { it.route == route }?.title ?: R.string.app_name
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

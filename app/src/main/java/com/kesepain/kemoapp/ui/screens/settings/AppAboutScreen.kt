@@ -1,9 +1,6 @@
 package com.kesepain.kemoapp.ui.screens.settings
 
-import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -63,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.ui.components.KemoGlyph
@@ -89,10 +87,7 @@ fun AppAboutScreen(
     showHeader: Boolean = true,
 ) {
     val context = LocalContext.current
-    val appVersion = remember(context) {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-            .getOrNull().orEmpty().ifBlank { "—" }
-    }
+    val appVersion = installedAppVersion()
     LaunchedEffect(Unit) {
         onLoad()
         if (state.update is AppUpdateUiState.Idle) onCheckUpdate(false)
@@ -112,7 +107,7 @@ fun AppAboutScreen(
                     KemoIcon(KemoGlyph.Back, stringResource(R.string.back))
                 }
                 Text(
-                    stringResource(R.string.about),
+                    stringResource(R.string.about_app_version),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 4.dp),
@@ -217,7 +212,6 @@ private fun AppIdentityCard(appVersion: String) {
 
 @Composable
 private fun MaintainerCard(avatarBytes: ByteArray?, onOpenProfile: () -> Unit) {
-    val avatar = rememberAvatar(avatarBytes)
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(32.dp),
@@ -230,21 +224,7 @@ private fun MaintainerCard(avatarBytes: ByteArray?, onOpenProfile: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (avatar != null) {
-                    Image(
-                        bitmap = avatar,
-                        contentDescription = stringResource(R.string.about_github_avatar),
-                        modifier = Modifier.size(88.dp).clip(CircleShape),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(R.drawable.kesepain_github_avatar),
-                        contentDescription = stringResource(R.string.about_github_avatar),
-                        modifier = Modifier.size(88.dp).clip(CircleShape),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                MaintainerAvatar(avatarBytes, 88.dp)
                 Column(Modifier.padding(start = 18.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("kesepain", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
@@ -553,8 +533,11 @@ private fun rememberAvatar(bytes: ByteArray?): ImageBitmap? = remember(bytes?.co
     }
 }
 
-private fun openExternalUrl(context: Context, url: String) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    }
+@Composable
+internal fun MaintainerAvatar(bytes: ByteArray?, size: Dp) {
+    val avatar = rememberAvatar(bytes)
+    val description = stringResource(R.string.about_github_avatar)
+    val modifier = Modifier.size(size).clip(CircleShape)
+    if (avatar != null) Image(avatar, description, modifier, contentScale = ContentScale.Crop)
+    else Image(painterResource(R.drawable.kesepain_github_avatar), description, modifier, contentScale = ContentScale.Crop)
 }

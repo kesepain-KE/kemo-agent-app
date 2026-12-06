@@ -280,6 +280,7 @@ private fun TabletRail(
                     WorkbenchSection.Files -> KemoGlyph.Download
                     WorkbenchSection.Reference -> KemoGlyph.Knowledge
                     WorkbenchSection.Settings -> KemoGlyph.Configuration
+                    WorkbenchSection.About -> return@forEach
                 }
                 FilledIconButton(
                     onClick = { onSection(section) },

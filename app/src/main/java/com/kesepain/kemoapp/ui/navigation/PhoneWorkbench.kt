@@ -47,10 +47,10 @@ import com.kesepain.kemoapp.ui.screens.knowledge.KnowledgeScreen
 import com.kesepain.kemoapp.ui.screens.modules.ModulesScreen
 import com.kesepain.kemoapp.ui.screens.modules.expansionReferences
 import com.kesepain.kemoapp.ui.screens.modules.perceptionReferences
+import com.kesepain.kemoapp.ui.screens.settings.WorkbenchAbout
 import com.kesepain.kemoapp.ui.screens.settings.settingsLinks
 import com.kesepain.kemoapp.ui.screens.status.TokenUsagePanel
 import com.kesepain.kemoapp.ui.screens.tasks.TasksScreen
-import kotlinx.serialization.json.JsonElement
 
 internal enum class WorkbenchSection(@StringRes val label: Int) {
     Overview(R.string.phone_workbench_overview),
@@ -58,6 +58,7 @@ internal enum class WorkbenchSection(@StringRes val label: Int) {
     Files(R.string.phone_workbench_files),
     Reference(R.string.phone_workbench_reference),
     Settings(R.string.phone_workbench_config),
+    About(R.string.about),
 }
 
 @Composable
@@ -171,7 +172,6 @@ internal fun PhoneReferenceSection(state: AppUiState, onOpen: (String) -> Unit) 
 @Composable
 internal fun PhoneConfigSection(
     notifications: Boolean,
-    versions: JsonElement?,
     onOpen: (String) -> Unit,
     onLock: (() -> Unit)?,
 ) {
@@ -183,7 +183,7 @@ internal fun PhoneConfigSection(
         item { SettingsLink(KemoGlyph.Account, R.string.phone_account_management, stringResource(R.string.phone_accounts_summary)) { onOpen("profile") } }
         item { SettingsLink(KemoGlyph.AgentConfig, R.string.agent_configuration, stringResource(R.string.agent_configuration_summary)) { onOpen("agent-config") } }
         item { SettingsLink(KemoGlyph.RuntimeStatus, R.string.status_title, stringResource(R.string.status_summary)) { onOpen("status") } }
-        settingsLinks(phone = true, notifications, versions, onOpen, onLock)
+        settingsLinks(phone = true, notifications, onOpen, onLock)
     }
 }
 
@@ -204,6 +204,7 @@ internal fun WorkbenchContent(
     onLock: (() -> Unit)?,
     tablet: Boolean,
     onReference: ((RemoteFile) -> Unit)?,
+    maintainerAvatar: ByteArray?,
     onPreview: ((RemoteFile) -> Unit)? = null,
     detail: TabletDetail? = null,
     onDetail: ((TabletDetail) -> Unit)? = null,
@@ -277,11 +278,12 @@ internal fun WorkbenchContent(
                 }
             }
         } else PhoneReferenceSection(state, onPage)
-        WorkbenchSection.Settings -> {
+        WorkbenchSection.Settings -> PhoneConfigSection(state.preferences.notifications, onPage, onLock)
+        WorkbenchSection.About -> {
             LaunchedEffect(account, online) {
                 if (online && state.versions == null) viewModel.loadFrameworkVersion()
             }
-            PhoneConfigSection(state.preferences.notifications, state.versions, onPage, onLock)
+            WorkbenchAbout(state.versions, maintainerAvatar, viewModel::loadAppAbout, onPage)
         }
     }
 }

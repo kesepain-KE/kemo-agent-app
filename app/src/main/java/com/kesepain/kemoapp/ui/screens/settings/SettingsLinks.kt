@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -19,9 +20,9 @@ import kotlinx.serialization.json.JsonObject
 internal fun LazyListScope.settingsLinks(
     phone: Boolean,
     notifications: Boolean,
-    versions: JsonElement?,
     onOpen: (String) -> Unit,
     onLock: (() -> Unit)?,
+    versions: JsonElement? = null,
 ) {
     val notificationSummary = if (notifications) R.string.enabled else R.string.disabled
     if (phone) {
@@ -30,7 +31,6 @@ internal fun LazyListScope.settingsLinks(
         item { SettingsLink(KemoGlyph.Notifications, R.string.push_notifications, stringResource(notificationSummary)) { onOpen("notifications") } }
         item { SettingsLink(KemoGlyph.Security, R.string.security, stringResource(R.string.security_summary)) { onOpen("security") } }
         item { SettingsLink(KemoGlyph.AppSettings, R.string.app_configuration, stringResource(R.string.phone_permissions_summary)) { onOpen("app-settings") } }
-        lockAppItem(onLock)
     } else {
         item { SectionHeader(stringResource(R.string.configuration)) }
         item { SettingsLink(KemoGlyph.AgentConfig, R.string.agent_configuration, stringResource(R.string.agent_configuration_summary)) { onOpen("agent-config") } }
@@ -39,34 +39,39 @@ internal fun LazyListScope.settingsLinks(
         item { SettingsLink(KemoGlyph.Notifications, R.string.push_notifications, stringResource(notificationSummary)) { onOpen("notifications") } }
         item { SettingsLink(KemoGlyph.Theme, R.string.theme, stringResource(R.string.phone_appearance_summary)) { onOpen("settings") } }
         item { SettingsLink(KemoGlyph.RuntimeStatus, R.string.status_title, stringResource(R.string.status_summary)) { onOpen("status") } }
+        item { SectionHeader(stringResource(R.string.about)) }
+        versionLinks(versions, onOpen)
     }
-    item { SectionHeader(stringResource(R.string.about)) }
+    if (onLock != null) item {
+        OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.lock_app))
+        }
+    }
+}
+
+internal fun LazyListScope.versionLinks(
+    versions: JsonElement?,
+    onOpen: (String) -> Unit,
+    easterEgg: Boolean = false,
+) {
     item {
         val version = (versions as? JsonObject)?.let(::JsonRecord)?.text("version").orEmpty().ifBlank { "—" }
         SettingsLink(KemoGlyph.FrameworkVersion, R.string.about_framework_version, version) { onOpen("versions") }
     }
     item {
-        val context = LocalContext.current
-        val version = remember(context) {
-            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                .getOrNull().orEmpty().ifBlank { "—" }
-        }
-        val onIconLongClick: (() -> Unit)? = if (phone) {
-            { onOpen(APP_EASTER_EGG_ROUTE) }
-        } else null
         SettingsLink(
-            KemoGlyph.AppVersion, R.string.about_app_version, version,
-            onIconLongClick = onIconLongClick,
+            KemoGlyph.AppVersion, R.string.about_app_version, installedAppVersion(),
+            onIconLongClick = if (easterEgg) ({ onOpen(APP_EASTER_EGG_ROUTE) }) else null,
             onClick = { onOpen("app-about") },
         )
     }
-    if (!phone) lockAppItem(onLock)
 }
 
-private fun LazyListScope.lockAppItem(onLock: (() -> Unit)?) {
-    if (onLock != null) item {
-        OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.lock_app))
-        }
+@Composable
+internal fun installedAppVersion(): String {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull().orEmpty().ifBlank { "—" }
     }
 }
