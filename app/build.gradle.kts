@@ -5,6 +5,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val projectLicenseAssets = layout.buildDirectory.dir("generated/project-license-assets")
+val bundleProjectLicense by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.file("LICENSE"))
+    into(projectLicenseAssets.map { it.dir("licenses") })
+    rename { "kemo-agent-app-LICENSE.txt" }
+}
+
 android {
     namespace = "com.kesepain.kemoapp"
     compileSdk = 36
@@ -14,8 +21,8 @@ android {
         applicationId = "com.kesepain.kemoapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.0.0"
+        versionCode = 12
+        versionName = "2.1.0"
     }
 
     buildTypes {
@@ -31,8 +38,11 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    sourceSets["main"].assets.srcDir(projectLicenseAssets)
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
+
+tasks.named("preBuild") { dependsOn(bundleProjectLicense) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.06.01"))
