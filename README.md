@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.0.0-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.1.0-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -212,7 +212,9 @@ kemo-agent-app 并不试图替代网页端或命令行。
 
 ## 当前状态
 
-当前版本：`2.0.0`（versionCode 11）
+当前版本：`2.1.0`（versionCode 12）
+
+`2.1.0` 将「关于」独立为手机与平板工作台栏目，整合项目介绍、开发者资料、框架与 App 版本入口；新增项目许可与 Android 第三方声明页面，支持查看和导出许可原文，并同步完善界面图标、状态展示与日期选择体验。
 
 `2.0.0` 重做手机工作台，连接改用 Kemo Bridge 2.1.0 签发的手机绑定 UUID 和连接密钥，不再支持旧版登录和旧版账号导出文件。聊天支持通过头像展开已收起的回复过程，在输入框输入 `/` 可打开快捷命令。历史对话新增重命名和删除，收藏、置顶只在本机生效。知识库改为按目录浏览，并与文件页共用文档及媒体预览；定时任务可查看执行内容，拓展与感知显示实际注入状态。
 

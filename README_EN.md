@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.0.0-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.1.0-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -212,7 +212,9 @@ No matter which entry point you use, it connects to the same agent, the same his
 
 ## Current status
 
-Current version: `2.0.0` (versionCode 11)
+Current version: `2.1.0` (versionCode 12)
+
+`2.1.0` makes About a dedicated phone and tablet workbench section, bringing project information, maintainer details, and framework/App version links together. It adds project-license and Android third-party notice pages with readable and exportable license texts, alongside refinements to icons, status presentation, and date selection.
 
 `2.0.0` redesigns the phone workbench and uses the phone binding UUID and connection key issued by Kemo Bridge 2.1.0. Legacy sign-in and account export files are no longer supported. Tap the assistant avatar to expand a completed reply’s folded process, or type `/` to open chat commands. Conversation history gains renaming and deletion, with favorites and pins stored on the device. Knowledge is browsed by folder and shares document and media previews with Files. Scheduled tasks show their instructions, and extensions and perception sources show whether they injected content.
 
