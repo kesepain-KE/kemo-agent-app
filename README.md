@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.1.0-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.2.0-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -212,7 +212,9 @@ kemo-agent-app 并不试图替代网页端或命令行。
 
 ## 当前状态
 
-当前版本：`2.1.0`（versionCode 12）
+当前版本：`2.2.0`（versionCode 13）
+
+`2.2.0` 将手机端整理为「个人工作台」，把运行与任务、资料与能力、偏好设置分组呈现，并新增账号用量、只读记忆及来源回溯、待确认决策卡片和本轮清单入口。聊天历史支持按日期与标签筛选、向前加载更早轮次，按完整轮次恢复过程；定时任务可查看最近执行尝试，重新回复时会在撤回失败后保留原稿与附件，避免误覆盖。界面同步更新为主题化的中性色卡片体系，并完善上下文快照与历史卡片统计。
 
 `2.1.0` 将「关于」独立为手机与平板工作台栏目，整合项目介绍、开发者资料、框架与 App 版本入口；新增项目许可与 Android 第三方声明页面，支持查看和导出许可原文，并同步完善界面图标、状态展示与日期选择体验。
 

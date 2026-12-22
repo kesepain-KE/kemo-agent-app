@@ -1,4 +1,4 @@
-kemo-agent-app 2.1.0 · Android third-party notices
+kemo-agent-app 2.2.0 · Android third-party notices
 
 Scope: Android Release runtime artifacts and resources. Verified against releaseRuntimeClasspath, APK DEX definitions and packaged metadata/resources, and the corresponding published POMs, source notices, and license texts. This is not the Web dependency list. BOMs, test/debug-only dependencies, and empty kotlin-stdlib-jdk7/jdk8 compatibility artifacts are not listed. The repository's own LICENSE is provided separately.
 
