@@ -1,6 +1,8 @@
 package com.kesepain.kemoapp.ui.screens.chat
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -85,37 +87,22 @@ internal fun PhoneChatHeader(
             KemoIcon(KemoGlyph.Sidebar, stringResource(R.string.phone_open_drawer))
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            ChatModelPill(controls.model, effort, onModels)
+            ChatModelPill(controls.model, effort, onModels, outlined = true)
         }
         IconButton(onClick = onNew, enabled = canNew) {
             KemoIcon(KemoGlyph.NewChat, stringResource(R.string.phone_new_chat), enabled = canNew)
         }
     }
-    if (streaming) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-            shape = MaterialTheme.shapes.small,
-            color = colors.surfaceContainerLow,
-        ) {
-            Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.size(7.dp).background(colors.primary, CircleShape))
-                Text(stringResource(R.string.phone_run_snapshot), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                Text(controls.activeRunId.takeLast(8), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            }
-        }
-    }
+    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .7f))
 }
 
 @Composable
-internal fun ChatModelPill(model: String, effort: String, onClick: () -> Unit) {
+internal fun ChatModelPill(model: String, effort: String, onClick: () -> Unit, outlined: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = onClick, shape = CircleShape, color = colors.surfaceContainer) {
+    Surface(onClick = onClick, shape = CircleShape, color = colors.surfaceContainer,
+        border = if (outlined) BorderStroke(1.dp, colors.outlineVariant) else null) {
         Row(
-            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.heightIn(min = if (outlined) 38.dp else 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

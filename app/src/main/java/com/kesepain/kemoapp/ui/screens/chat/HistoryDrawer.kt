@@ -1,7 +1,13 @@
 package com.kesepain.kemoapp.ui.screens.chat
 
 import androidx.activity.compose.BackHandler
+import com.kesepain.kemoapp.ui.navigation.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,14 +90,11 @@ internal data class PhoneDrawerLinks(
     val accountName: String,
     val username: String,
     val identity: String,
-    val onNewChat: () -> Unit,
+    val connectionLabel: Int,
     val onWorkbench: () -> Unit,
-    val shortcuts: List<PhoneDrawerShortcut>,
+    val filter: (String, String?, Long?) -> Unit,
     val onAccount: () -> Unit,
-    val onTheme: (String) -> Unit,
 )
-
-internal data class PhoneDrawerShortcut(val title: Int, val glyph: KemoGlyph, val onOpen: () -> Unit)
 
 internal data class HistoryUi(
     val conversations: JsonElement?,
@@ -102,6 +105,8 @@ internal data class HistoryUi(
     val accountKey: String,
     val available: Boolean,
     val allowChanges: Boolean,
+    val date: String? = null,
+    val tag: Long? = null,
 )
 
 internal data class HistoryActions(
@@ -160,12 +165,20 @@ internal fun HistoryDrawer(
     var renamed by remember(accountKey) { mutableStateOf<JsonRecord?>(null) }
     var title by remember(accountKey) { mutableStateOf("") }
     var deleteAll by remember(accountKey) { mutableStateOf(false) }
+    var date by rememberSaveable(accountKey) { mutableStateOf<String?>(null) }
+    var tag by rememberSaveable(accountKey) { mutableStateOf<Long?>(null) }
+    var tagName by rememberSaveable(accountKey) { mutableStateOf("") }
+    val filtered = phone != null && (date != null || tag != null)
     val normalizedQuery = query.trim()
-    val conversations = historyUi.conversations.takeIf { historyUi.query == normalizedQuery }
+    val conversations = historyUi.conversations.takeIf { historyUi.query == normalizedQuery && (phone == null || (date == historyUi.date && tag == historyUi.tag)) }
     val page = (conversations as? JsonObject)?.let(::JsonRecord)
     val more = page?.boolean("has_more") == true
-    val visible = remember(conversations, normalizedQuery, favorites, historyUi.marks) {
-        historyItems(conversations, historyUi.marks, normalizedQuery, favorites)
+    val visible = remember(conversations, normalizedQuery, favorites, historyUi.marks, filtered) {
+        val marks = if (!filtered) historyUi.marks else {
+            val ids = conversations.records("sessions").map { it.text("session_id") }.toSet()
+            historyUi.marks.filterKeys { it in ids }
+        }
+        historyItems(conversations, marks, normalizedQuery, favorites)
     }
     val hasHistory = visible.isNotEmpty() || more
     val showRename: (JsonRecord) -> Unit = { item ->
@@ -176,14 +189,14 @@ internal fun HistoryDrawer(
         if (searchFocused) focus.clearFocus(force = true)
         scope.launch { drawer.close() }
     }
-    LaunchedEffect(drawer.isOpen, accountKey, normalizedQuery, historyUi.available) {
+    LaunchedEffect(drawer.isOpen, accountKey, normalizedQuery, historyUi.available, date, tag) {
         if (drawer.isOpen && historyUi.available) {
             if (normalizedQuery.isNotBlank()) delay(250)
-            actions.load(normalizedQuery, false)
+            if (phone != null) phone.filter(normalizedQuery, date, tag) else actions.load(normalizedQuery, false)
         } else if (searchFocused) focus.clearFocus(force = true)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = tabletWidth?.coerceAtMost(maxWidth * .88f) ?: if (phone != null) maxWidth * .83f else 360.dp
+        val width = tabletWidth?.coerceAtMost(maxWidth * .88f) ?: if (phone != null) maxWidth * .89f else 360.dp
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = gesturesEnabled || drawer.isOpen,
@@ -191,8 +204,8 @@ internal fun HistoryDrawer(
                 if (drawer.isOpen) BackHandler(onBack = close)
                 ModalDrawerSheet(
                     modifier = Modifier.width(width),
-                    drawerShape = RectangleShape,
-                    drawerContainerColor = if (phone != null) MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+                    drawerShape = if (phone == null) RectangleShape else RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                    drawerContainerColor = if (phone != null) MaterialTheme.colorScheme.surface.copy(alpha = 1f)
                     else MaterialTheme.colorScheme.surfaceContainerLow,
                     drawerContentColor = MaterialTheme.colorScheme.onSurface,
                     windowInsets = WindowInsets(0, 0, 0, 0),
@@ -205,19 +218,29 @@ internal fun HistoryDrawer(
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = if (phone != null) PaddingValues(vertical = 4.dp) else PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (phone != null) 4.dp else 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (phone != null) 6.dp else 10.dp),
                         ) {
                             if (phone != null) {
                                 item(key = "drawer-header") {
-                                    PhoneDrawerHeader(
-                                        phone, query, { query = it }, { searchFocused = it }, allowChanges,
-                                        onNew = { close(); phone.onNewChat() },
-                                        onWorkbench = { close(); phone.onWorkbench() },
-                                        onShortcut = { shortcut -> close(); shortcut.onOpen() },
-                                    )
-                                }
-                                item(key = "history-heading") {
-                                    HistoryHeading(true, allowChanges, hasHistory, favorites, { favorites = !favorites }, close) { deleteAll = true }
+                                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(stringResource(R.string.history), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                                            if (!filtered && normalizedQuery.isBlank() && !favorites && hasHistory) {
+                                                IconButton({ deleteAll = true }, enabled = allowChanges) {
+                                                    KemoIcon(KemoGlyph.Delete, stringResource(R.string.delete_all_history))
+                                                }
+                                            }
+                                            IconButton(close) { KemoIcon(KemoGlyph.Close, stringResource(R.string.close)) }
+                                        }
+                                        Paper {
+                                            MobileLink(KemoGlyph.Workbench, stringResource(R.string.m_home), stringResource(R.string.m_home_hint)) {
+                                                close(); phone.onWorkbench()
+                                            }
+                                        }
+                                        HistorySearchField(query, { query = it }, { searchFocused = it })
+                                        HistoryFilters(date, tagName, favorites, { date = it }, { id, label -> tag = id; tagName = label },
+                                            { favorites = it })
+                                    }
                                 }
                             } else if (tabletWidth != null) {
                                 item(key = "drawer-search") {
@@ -226,7 +249,10 @@ internal fun HistoryDrawer(
                             }
                             if (historyUi.issue != null) item {
                                 Text(stringResource(historyUi.issue), Modifier.padding(horizontal = 16.dp))
-                                TextButton(onClick = { actions.load(normalizedQuery, false) }, enabled = historyUi.available) {
+                                TextButton(onClick = {
+                                    if (phone != null) phone.filter(normalizedQuery, date, tag)
+                                    else actions.load(normalizedQuery, false)
+                                }, enabled = historyUi.available) {
                                     Text(stringResource(R.string.retry))
                                 }
                             }
@@ -253,6 +279,7 @@ internal fun HistoryDrawer(
                                 HistoryConversationCard(
                                     item,
                                     phone = phone != null || tabletWidth != null,
+                                    compact = phone != null,
                                     enabled = allowChanges,
                                     mark = mark,
                                     canMark = accountKey.isNotBlank(),
@@ -382,68 +409,41 @@ private fun HistoryHeading(
 }
 
 @Composable
-private fun PhoneDrawerHeader(
-    phone: PhoneDrawerLinks,
-    query: String,
-    onQuery: (String) -> Unit,
-    onSearchFocus: (Boolean) -> Unit,
-    allowChanges: Boolean,
-    onNew: () -> Unit,
-    onWorkbench: () -> Unit,
-    onShortcut: (PhoneDrawerShortcut) -> Unit,
+private fun HistoryFilters(
+    date: String?, tag: String, favorites: Boolean, onDate: (String?) -> Unit,
+    onTag: (Long?, String) -> Unit, onFavorites: (Boolean) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PhoneBrandMark(34.dp, square = true)
-            Column(Modifier.weight(1f)) {
-                Text("kemo-agent", style = MaterialTheme.typography.titleMedium)
-                Text(phone.identity, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var showTags by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(date == null && tag.isBlank() && !favorites, { onDate(null); onTag(null, ""); onFavorites(false) },
+            { Text(stringResource(R.string.m_all)) })
+        FilterChip(date != null, {
+            if (date != null) onDate(null) else {
+                val now = java.time.LocalDate.now()
+                android.app.DatePickerDialog(context, { _, y, m, d -> onDate(java.time.LocalDate.of(y, m + 1, d).toString()) },
+                    now.year, now.monthValue - 1, now.dayOfMonth).show()
             }
-            IconButton(onClick = onNew, enabled = allowChanges) {
-                KemoIcon(KemoGlyph.NewChat, stringResource(R.string.phone_new_chat), enabled = allowChanges)
+        }, { Text(date ?: stringResource(R.string.m_date)) })
+        FilterChip(tag.isNotEmpty(), { if (tag.isNotEmpty()) onTag(null, "") else showTags = true },
+            { Text(tag.ifEmpty { stringResource(R.string.m_tags) }) })
+        FilterChip(favorites, { onFavorites(!favorites) }, { Text(stringResource(R.string.m_saved)) })
+    }
+    if (showTags) com.kesepain.kemoapp.ui.components.DetailBottomSheet(stringResource(R.string.m_tags), { showTags = false }) {
+        var offsets by remember { mutableStateOf(listOf(0)) }
+        var retry by remember { mutableStateOf(0) }
+        val result = panelRead(offsets, retry) { tags(offsets.last()) }
+        PanelNotice(result) { retry++ }
+        result.data?.let { data ->
+            val tags = data.children("tags")
+            if (tags.isEmpty()) Text(stringResource(R.string.m_empty))
+            tags.forEach { row ->
+                val id = row.text("id").toLongOrNull() ?: return@forEach
+                TextButton({ onTag(id, row.text("name")); showTags = false }) { Text(row.text("name")) }
             }
-        }
-        HistorySearchField(query, onQuery, onSearchFocus)
-        Surface(
-            onClick = onWorkbench,
-            shape = MaterialTheme.shapes.large,
-            color = scheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.size(36.dp).background(scheme.primaryContainer, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
-                    KemoIcon(KemoGlyph.Workbench, null, Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.phone_personal_workbench), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.phone_workbench_summary), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            phone.shortcuts.forEach { item ->
-                Surface(
-                    onClick = { onShortcut(item) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = scheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        KemoIcon(item.glyph, null, Modifier.size(20.dp))
-                        Text(stringResource(item.title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                    }
-                }
+            if (offsets.size > 1) TextButton({ offsets = offsets.dropLast(1) }) { Text(stringResource(R.string.previous_page)) }
+            data.number("next_offset")?.toInt()?.takeIf { it > offsets.last() }?.let { next ->
+                TextButton({ offsets = offsets + next }) { Text(stringResource(R.string.next_page)) }
             }
         }
     }
@@ -465,7 +465,8 @@ private fun HistorySearchField(query: String, onQuery: (String) -> Unit, onSearc
         decorationBox = { input ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .background(scheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = 12.dp),
+                    .background(scheme.surfaceContainer, MaterialTheme.shapes.medium)
+                    .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.medium).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -481,37 +482,10 @@ private fun HistorySearchField(query: String, onQuery: (String) -> Unit, onSearc
 
 @Composable
 private fun PhoneDrawerAccount(phone: PhoneDrawerLinks, onAccount: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = LocalKemoDarkTheme.current
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Surface(onClick = onAccount, color = scheme.surfaceContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f)) {
-            Row(
-                Modifier.heightIn(min = 52.dp).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.size(34.dp).background(scheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    if (phone.accountName.isNotBlank()) {
-                        Text(phone.accountName.take(1).uppercase(), color = scheme.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
-                    } else KemoIcon(KemoGlyph.Account, null, Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(phone.accountName.ifBlank { stringResource(R.string.phone_account_management) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    if (phone.username.isNotBlank() && phone.username != phone.accountName) {
-                        Text(phone.username, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        IconButton(onClick = { phone.onTheme(if (dark) "light" else "dark") }) {
-            KemoIcon(
-                KemoGlyph.Theme,
-                stringResource(if (dark) R.string.phone_light_theme else R.string.phone_dark_theme),
-            )
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Paper {
+            MobileLink(KemoGlyph.Account, phone.accountName.ifBlank { phone.username }.ifBlank { stringResource(R.string.phone_account_management) },
+                phone.identity + " · " + stringResource(phone.connectionLabel), onAccount)
         }
     }
 }
@@ -522,7 +496,7 @@ internal fun historyTitle(item: JsonRecord): String =
 
 @Composable
 private fun HistoryConversationCard(
-    item: JsonRecord, phone: Boolean, enabled: Boolean, mark: LocalHistoryMark?, canMark: Boolean,
+    item: JsonRecord, phone: Boolean, compact: Boolean, enabled: Boolean, mark: LocalHistoryMark?, canMark: Boolean,
     onMark: (Boolean) -> Unit, onRename: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -544,15 +518,32 @@ private fun HistoryConversationCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (phone) KemoIcon(KemoGlyph.History, null, Modifier.size(17.dp))
-                Text(
-                    historyTitle(item),
-                    style = if (phone) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                    maxLines = if (phone) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (favorite) KemoIcon(KemoGlyph.Favorited, stringResource(R.string.history_favorite), Modifier.size(16.dp))
+                if (compact) {
+                    Box(Modifier.size(36.dp).background(scheme.surfaceVariant, MaterialTheme.shapes.medium),
+                        contentAlignment = Alignment.Center) {
+                        KemoIcon(when {
+                            pinned -> KemoGlyph.Pin
+                            favorite -> KemoGlyph.Favorited
+                            else -> KemoGlyph.History
+                        }, null, Modifier.size(19.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(historyTitle(item), style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOf(savedAt.take(10), stringResource(R.string.history_rounds, rounds))
+                            .filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Text(
+                        historyTitle(item),
+                        style = if (phone) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                        maxLines = if (phone) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (favorite && (!compact || pinned)) KemoIcon(KemoGlyph.Favorited, stringResource(R.string.history_favorite), Modifier.size(16.dp))
                 Box {
                     IconButton(onClick = { menu = true }, enabled = enabled || canMark) {
                         KemoIcon(KemoGlyph.More, stringResource(R.string.history_actions), enabled = enabled || canMark)
@@ -581,10 +572,10 @@ private fun HistoryConversationCard(
                     }
                 }
             }
-            if (summary.isNotBlank() || !phone) {
+            if (!compact && (summary.isNotBlank() || !phone)) {
                 Text(summary.ifBlank { stringResource(R.string.no_summary) }, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = if (phone) 1 else 4, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (!compact) Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     listOfNotNull(
                         stringResource(R.string.history_rounds, rounds),

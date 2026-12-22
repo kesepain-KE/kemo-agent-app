@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -79,6 +80,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
+import com.kesepain.kemoapp.ui.navigation.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -200,6 +202,8 @@ internal fun ChatScreen(
     onNewConversation: () -> Unit,
     onClearConversation: () -> Unit,
     onRetryLastResponse: (String) -> Unit,
+    retryDraft: ChatEntry?,
+    onTakeRetryDraft: (ChatEntry, Boolean) -> Boolean,
     onCompressConversation: () -> Unit,
     onSaveAndNewConversation: () -> Unit,
     onCopied: () -> Unit,
@@ -214,6 +218,10 @@ internal fun ChatScreen(
     onLoadAttachment: (String) -> Unit,
     fileActions: FileActions,
     modifier: Modifier = Modifier,
+    initialStatusPending: Boolean = false,
+    earlierBusy: Boolean = false,
+    onEarlier: (Long) -> Unit = {},
+    onUsage: () -> Unit = {},
     controls: ChatControls? = null,
     tablet: TabletChatControls? = null,
     sessionId: String = "",
@@ -248,20 +256,29 @@ internal fun ChatScreen(
     }
     val activeRunId = controls?.activeRunId.orEmpty()
     val modernLayout = controls != null
+    val phoneLayout = modernLayout && tablet == null
+    val railColor = MaterialTheme.colorScheme.outlineVariant
+    val questions = if (phoneLayout && (entries.isNotEmpty() || streaming)) rememberDecisions(sessionId, streaming) else null
+    var sessionInfo by remember(sessionId) { mutableStateOf<Boolean?>(null) }
+    sessionInfo?.let { SessionInfo(sessionId, it) { sessionInfo = null } }
     val liveAssistantId = if (modernLayout) activeRunId.ifBlank {
         entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.id.orEmpty()
     } else entries.lastOrNull()?.id.orEmpty()
-    var expandedTurns by rememberSaveable(sessionId) { mutableStateOf(arrayListOf<String>()) }
+    var expandedTurns by rememberSaveable(sessionId) { mutableStateOf<List<String>>(emptyList()) }
     var keepingProcessPosition by remember(sessionId) { mutableStateOf(false) }
-    val renderItems = remember(entries, streaming, modernLayout, activeRunId, expandedTurns) {
-        buildChatRenderItems(entries, streaming, modernLayout, activeRunId, expandedTurns.toSet())
+    val processes = rememberProcesses(sessionId, entries, expandedTurns)
+    val cursor = entries.firstOrNull()?.earlierCursor ?: 0L
+    val headerCount = if (cursor > 0 || entries.isEmpty()) 1 else 0
+    val renderItems = remember(entries, streaming, modernLayout, activeRunId, expandedTurns, processes.pages) {
+        buildChatRenderItems(entries, streaming, modernLayout, activeRunId, expandedTurns.toSet(), processes.pages)
     }
+    val assistantEntries = remember(entries) { entries.filter { it.role == ChatRole.ASSISTANT }.associateBy { it.id } }
     val previousRender = remember(sessionId) { ChatRenderAnchor() }
     SideEffect {
         if (modernLayout && !autoFollow && previousRender.items !== renderItems) {
             val firstIndex = listState.firstVisibleItemIndex
             val firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }?.key
-            foldedReadingAnchor(previousRender.items, renderItems, firstKey)?.let { listState.requestScrollToItem(it) }
+            foldedReadingAnchor(previousRender.items, renderItems, firstKey)?.let { listState.requestScrollToItem(it + headerCount) }
         }
         previousRender.items = renderItems
     }
@@ -270,18 +287,45 @@ internal fun ChatScreen(
     var confirmUndo by remember(sessionId) { mutableStateOf(false) }
     var showContextDetails by rememberSaveable(sessionId) { mutableStateOf(false) }
     val statusRoot = status as? JsonObject
-    val tokenSnapshot = remember(status, sessionId, contextUpdate) { contextTokenSnapshot(status, sessionId, contextUpdate) }
+    var contextRetry by remember(sessionId) { mutableIntStateOf(0) }
+    val contextRequest = if (initialStatusPending && phoneLayout && !streaming) {
+        PanelRead()
+    } else if (phoneLayout && sessionId.isNotBlank() && !streaming) {
+        panelRead(sessionId, contextRetry) {
+            try {
+                sections("summary", sessionId)
+            } catch (failure: java.io.IOException) {
+                if (failure is com.kesepain.kemoapp.data.remote.BridgeBindingException ||
+                    failure is com.kesepain.kemoapp.data.remote.BridgeHttpException && failure.status !in 500..599
+                ) throw failure
+                delay(1200)
+                sections("summary", sessionId)
+            }
+        }
+    } else null
+    val scopedStatus = contextRequest?.data?.source
+    val tokenSnapshot = remember(status, scopedStatus, sessionId, contextUpdate) {
+        val current = contextTokenSnapshot(status, sessionId, contextUpdate)
+        val latest = contextTokenSnapshot(scopedStatus, sessionId, contextUpdate)
+        when {
+            scopedStatus == null || scopedStatus["resolved_session_id"] != JsonPrimitive(sessionId) -> current
+            scopedStatus["overview"] == null && (scopedStatus["runtime"] as? JsonObject)?.containsKey("included_sections") == true ->
+                latest.copy(cacheHitRate = current.cacheHitRate)
+            latest.available && !current.available -> latest
+            else -> current
+        }
+    }
     val commandsAvailable = controls?.let { it.available && !it.busy } == true &&
         !streaming && pendingAttachments.isEmpty() && !attachmentUploading
     val hasUserTurn = entries.any { it.role == ChatRole.USER }
-    val canUndoConversation = tablet != null && sessionId.startsWith("app-") && commandsAvailable && !chatClosed &&
+    val canUndoConversation = retryDraft == null && tablet != null && sessionId.startsWith("app-") && commandsAvailable && !chatClosed &&
         entries.lastOrNull { it.role == ChatRole.USER }?.text?.isNotBlank() == true
     val canCommand: (ChatCommand) -> Boolean = { command ->
         when (command) {
             ChatCommand.Workbench -> tablet != null
             ChatCommand.Undo -> canUndoConversation
             ChatCommand.Clear -> commandsAvailable && entries.isNotEmpty()
-            ChatCommand.Retry -> commandsAvailable && !chatClosed && hasUserTurn && entries.any { it.role == ChatRole.ASSISTANT }
+            ChatCommand.Retry -> retryDraft == null && commandsAvailable && !chatClosed && hasUserTurn && entries.any { it.role == ChatRole.ASSISTANT }
             ChatCommand.Compress -> commandsAvailable && !chatClosed && hasUserTurn
             ChatCommand.New, ChatCommand.Save -> commandsAvailable
         }
@@ -309,10 +353,11 @@ internal fun ChatScreen(
             !keepingProcessPosition && listState.isNearContentEnd(bottomThresholdPx)
         }.distinctUntilChanged().collect { following -> if (following) autoFollow = true }
     }
-    LaunchedEffect(renderItems.size, autoFollow, isDragged) {
+    val endIndex = renderItems.size + headerCount + questions?.items.orEmpty().size
+    LaunchedEffect(endIndex, autoFollow, isDragged) {
         if (autoFollow && !isDragged && entries.isNotEmpty()) {
             withFrameNanos { }
-            listState.followLatestContent(renderItems.size)
+            listState.followLatestContent(endIndex)
         }
     }
     LaunchedEffect(renderItems.size) {
@@ -332,15 +377,15 @@ internal fun ChatScreen(
     DisposableEffect(listState) {
         onDispose { BackgroundPerformanceController.setChatScrolling(false) }
     }
-    LaunchedEffect(streaming, autoFollow, isDragged, renderItems.size) {
+    LaunchedEffect(streaming, autoFollow, isDragged, endIndex) {
         while (streaming && autoFollow && !isDragged && entries.isNotEmpty()) {
             withFrameNanos { }
-            listState.followLatestContent(renderItems.size)
+            listState.followLatestContent(endIndex)
             delay(120)
         }
         if (autoFollow && !isDragged && entries.isNotEmpty()) {
             withFrameNanos { }
-            listState.followLatestContent(renderItems.size)
+            listState.followLatestContent(endIndex)
         }
     }
 
@@ -411,7 +456,16 @@ internal fun ChatScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Top,
                 ) {
-                    if (entries.isEmpty()) item {
+                    if (cursor > 0) item(key = "older:$cursor") {
+                    TextButton({
+                        keepingProcessPosition = true
+                        autoFollow = false
+                        onEarlier(cursor)
+                    }, enabled = !earlierBusy && historyUi.available) {
+                        Text(stringResource(if (earlierBusy) R.string.loading else R.string.m_earlier))
+                    }
+                }
+                if (entries.isEmpty()) item {
                         if (controls != null) PhoneChatGreeting()
                         else IllustratedEmptyState(stringResource(R.string.chat_greeting))
                     }
@@ -421,6 +475,14 @@ internal fun ChatScreen(
                         contentType = { it.contentType },
                     ) { item ->
                         when (item) {
+                            is ChatRenderItem.TurnHeader -> TurnHeading(item.entry, item.expanded) {
+                                keepingProcessPosition = true
+                                autoFollow = false
+                                expandedTurns = ArrayList(expandedTurns.filterNot { it == item.entry.id }).apply {
+                                    if (!item.expanded) add(item.entry.id)
+                                }
+                            }
+                            is ChatRenderItem.MoreSteps -> processes.More(item.entry)
                             is ChatRenderItem.User -> UserBubble(
                                 item.entry,
                                 onCopied,
@@ -435,7 +497,20 @@ internal fun ChatScreen(
                                 onPreviewAttachment,
                                 onDownloadAttachment,
                             )
-                            is ChatRenderItem.AssistantStart -> {
+                            is ChatRenderItem.AssistantStart -> if (phoneLayout) {
+                                val segment = item.segment
+                                assistantEntries[segment.entryId]?.let { entry ->
+                                    TurnHeading(entry, item.processExpanded) {
+                                        keepingProcessPosition = true
+                                        autoFollow = false
+                                        expandedTurns = ArrayList(expandedTurns.filterNot { it == entry.id }).apply {
+                                            if (item.processExpanded == false) add(entry.id)
+                                        }
+                                    }
+                                }
+                                AssistantSegment(segment, streaming && segment.entryId == liveAssistantId, onCopied,
+                                    onLoadMedia, onDownloadMedia, onLoadAttachment, onPreviewAttachment, onDownloadAttachment)
+                            } else {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val expanded = item.processExpanded
                                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -469,7 +544,16 @@ internal fun ChatScreen(
                                 }
                             }
                             is ChatRenderItem.Assistant -> {
-                                if (modernLayout) {
+                                if (phoneLayout && item.entryId.endsWith(":process")) {
+                                    Box(Modifier.fillMaxWidth().padding(start = 15.dp)
+                                        .drawBehind {
+                                            drawLine(railColor, androidx.compose.ui.geometry.Offset.Zero,
+                                                androidx.compose.ui.geometry.Offset(0f, size.height), 1.dp.toPx())
+                                        }.padding(start = 14.dp)) {
+                                        AssistantSegment(item, false, onCopied, onLoadMedia, onDownloadMedia,
+                                            onLoadAttachment, onPreviewAttachment, onDownloadAttachment)
+                                    }
+                                } else if (modernLayout && !phoneLayout) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Spacer(Modifier.width(48.dp))
                                         Box(Modifier.weight(1f)) {
@@ -484,7 +568,12 @@ internal fun ChatScreen(
                             }
                         }
                     }
-                    item(key = "chat-end-anchor") { Spacer(Modifier.height(1.dp)) }
+                    questions?.let { feed ->
+                    items(feed.items, key = { "decision:" + it.text("decision_id") }) { question ->
+                        DecisionCard(sessionId, feed, question) { sessionInfo = true }
+                    }
+                }
+                item(key = "chat-end-anchor") { Spacer(Modifier.height(1.dp)) }
                 }
             }
             if (showJumpToBottom) {
@@ -492,7 +581,7 @@ internal fun ChatScreen(
                     onClick = {
                         keepingProcessPosition = false
                         autoFollow = true
-                        scope.launch { listState.animateScrollToItem(renderItems.size) }
+                        scope.launch { listState.animateScrollToItem(endIndex) }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter).offset {
                         androidx.compose.ui.unit.IntOffset(0, composerOffsetY - composerHeightPx - jumpButtonGapPx)
@@ -510,6 +599,8 @@ internal fun ChatScreen(
                     .offset { androidx.compose.ui.unit.IntOffset(0, composerOffsetY) }
                     .then(if (controls != null) Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility) else Modifier),
                 draft = input,
+                retryDraft = retryDraft,
+                onTakeRetryDraft = onTakeRetryDraft,
                 onDraftChanged = { input = it },
                 streaming = streaming && (tablet == null || controls?.available == true),
                 chatClosed = chatClosed,
@@ -539,10 +630,13 @@ internal fun ChatScreen(
                 onRemoveAttachment = onRemoveAttachment,
                 onStop = onStop,
                 onOpenReference = controls?.onOpenReference,
+                onSessionInfo = { sessionInfo = it },
                 tablet = tablet != null,
                 contextStatus = { chipModifier ->
                     ComposerContextStatus(tokenSnapshot, chipModifier) {
                         focusManager.clearFocus(force = true)
+                        if (!tokenSnapshot.available && contextRequest != null &&
+                            (contextRequest.issue != null || contextRequest.data != null)) contextRetry++
                         showContextDetails = true
                     }
                 },
@@ -622,7 +716,33 @@ internal fun ChatScreen(
             title = stringResource(R.string.context_window_details),
             onDismissRequest = { showContextDetails = false },
         ) {
-            ContextDetailsContent(
+            if (phoneLayout) {
+                when {
+                    tokenSnapshot.available -> ContextUsagePanel(tokenSnapshot)
+                    contextRequest != null && contextRequest.data == null -> Paper {
+                        if (contextRequest.issue == null) {
+                            Text(stringResource(R.string.m_reading_context), Modifier.padding(top = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        PanelNotice(contextRequest) { contextRetry++ }
+                    }
+                    else -> Paper {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.m_no_context), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            if (contextRequest != null) TextButton({ contextRetry++ }) { Text(stringResource(R.string.refresh)) }
+                        }
+                        tokenSnapshot.cacheHitRate?.let {
+                            Text(stringResource(R.string.chat_cache_hit, contextCacheRateLabel(it)), Modifier.padding(bottom = 8.dp))
+                        }
+                    }
+                }
+                Paper {
+                    MobileLink(KemoGlyph.Tokens, stringResource(R.string.m_usage_detail), stringResource(R.string.m_usage_scope)) {
+                        showContextDetails = false
+                        onUsage()
+                    }
+                }
+            } else ContextDetailsContent(
                 root = statusRoot,
                 fallbackRounds = maxOf(reportedRounds, localRounds.toLong()),
                 fallbackRoundLimit = runtimeContext.long("round_limit") ?: overviewContext.long("round_limit") ?: 0L,
@@ -656,7 +776,7 @@ private fun ComposerContextStatus(snapshot: ContextTokenSnapshotUi, modifier: Mo
         },
         shape = CircleShape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        border = if (LocalTabletDesign.current) BorderStroke(1.dp, colors.outlineVariant) else null,
     ) {
         Row(
             Modifier.heightIn(min = 32.dp).padding(start = 10.dp, end = 7.dp),
@@ -674,7 +794,7 @@ private fun ComposerContextStatus(snapshot: ContextTokenSnapshotUi, modifier: Mo
             CircularProgressIndicator(
                 progress = { ((percent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.size(20.dp).clearAndSetSemantics { },
-                color = colors.onSurface,
+                color = colors.primary,
                 trackColor = colors.surfaceContainerHighest,
                 strokeWidth = 3.dp,
                 strokeCap = StrokeCap.Round,
@@ -713,6 +833,7 @@ private data class ContextTokenRow(val label: String, val value: Long?, val colo
 
 @Composable
 private fun ContextUsagePanel(snapshot: ContextTokenSnapshotUi) {
+    val mobile = LocalKemoDesign.current && !LocalTabletDesign.current
     val colors = MaterialTheme.colorScheme
     val unavailable = stringResource(R.string.context_data_unavailable)
     val locale = LocalConfiguration.current.locales[0]
@@ -743,17 +864,22 @@ private fun ContextUsagePanel(snapshot: ContextTokenSnapshotUi) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                stringResource(R.string.context_used_percent, percent),
-                style = MaterialTheme.typography.labelLarge,
+                if (mobile) percent else stringResource(R.string.context_used_percent, percent),
+                style = if (mobile) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                stringResource(R.string.context_used_tokens, count(used), count(snapshot.capacityTokens, estimate = false)),
-                style = MaterialTheme.typography.labelLarge,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.context_used_tokens, count(used), count(snapshot.capacityTokens, estimate = false)),
+                    style = MaterialTheme.typography.labelLarge)
+                if (mobile && snapshot.available) Text(stringResource(when {
+                    snapshot.modelWindow -> R.string.m_window
+                    snapshot.inputLimitSource == "max_input_tokens" && snapshot.inputLimitTokens != null -> R.string.m_budget
+                    else -> R.string.m_capacity
+                }), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
         BoxWithConstraints(
-            Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.surfaceContainerHighest)
+            Modifier.fillMaxWidth().height(if (mobile) 10.dp else 6.dp).clip(CircleShape).background(colors.surfaceContainerHighest)
                 .semantics {
                     if (snapshot.available) {
                         progressBarRangeInfo = ProgressBarRangeInfo(snapshot.percent.toFloat().coerceIn(0f, 100f), 0f..100f)
@@ -959,6 +1085,8 @@ private fun ContextDetailPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
+        border = if (LocalKemoDesign.current && !LocalTabletDesign.current)
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -1603,8 +1731,24 @@ private fun ToolCallCard(tool: ToolCallUi) {
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    if (tool.arguments.isNotBlank()) ToolDetailBlock(stringResource(R.string.tool_arguments), tool.arguments)
-                    if (showResult) ToolDetailBlock(stringResource(R.string.tool_result), tool.resultPreview)
+                    if (tool.detailSeq > 0L) {
+                        var retry by remember { mutableIntStateOf(0) }
+                        val detail = panelRead(tool.session, tool.turn, tool.detailSeq, retry) {
+                            tool(tool.session, tool.turn, tool.detailSeq)
+                        }
+                        PanelNotice(detail) { retry++ }
+                        val value = (detail.data?.takeIf { it.text("session_id") == tool.session }
+                            ?.children("cards")?.singleOrNull {
+                                it.text("integration_id") == tool.turn && it.text("seq").toLongOrNull() == tool.detailSeq
+                            }
+                            ?.element("tool") as? JsonObject)
+                        if (detail.data != null && value == null) Text(stringResource(R.string.m_empty))
+                        if (value != null) {
+                            if (value.text("arguments_text").isNotBlank()) ToolDetailBlock(stringResource(R.string.tool_arguments), value.text("arguments_text"))
+                            if (value.text("result_text").isNotBlank()) ToolDetailBlock(stringResource(R.string.tool_result), value.text("result_text"))
+                        }
+                    } else if (tool.arguments.isNotBlank()) ToolDetailBlock(stringResource(R.string.tool_arguments), tool.arguments)
+                    if (showResult && tool.detailSeq == 0L) ToolDetailBlock(stringResource(R.string.tool_result), tool.resultPreview)
                 }
             }
         }
@@ -1658,6 +1802,8 @@ private fun ReasoningEffortPicker(
 private fun ChatComposer(
     modifier: Modifier = Modifier,
     draft: TextFieldValue,
+    retryDraft: ChatEntry?,
+    onTakeRetryDraft: (ChatEntry, Boolean) -> Boolean,
     onDraftChanged: (TextFieldValue) -> Unit,
     streaming: Boolean,
     chatClosed: Boolean,
@@ -1676,6 +1822,7 @@ private fun ChatComposer(
     onRemoveAttachment: (String) -> Unit,
     onStop: () -> Unit,
     onOpenReference: (() -> Unit)?,
+    onSessionInfo: (Boolean) -> Unit,
     tablet: Boolean,
     contextStatus: @Composable (Modifier) -> Unit,
     tabletModelMenu: (@Composable () -> Unit)?,
@@ -1734,6 +1881,23 @@ private fun ChatComposer(
         }
     }
     Column(modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (retryDraft != null && !streaming) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(retryDraft.text.ifBlank { retryDraft.attachments.joinToString { it.name } },
+                        Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(enabled = !chatClosed && text.isEmpty() && attachments.isEmpty() && !attachmentUploading,
+                        onClick = {
+                            if (onTakeRetryDraft(retryDraft, true)) {
+                                onDraftChanged(TextFieldValue(retryDraft.text, androidx.compose.ui.text.TextRange(retryDraft.text.length)))
+                            }
+                        }) { Text(stringResource(R.string.m_restore_draft)) }
+                    IconButton(onClick = { onTakeRetryDraft(retryDraft, false) }, enabled = !attachmentUploading) {
+                        KemoIcon(KemoGlyph.Close, stringResource(R.string.close))
+                    }
+                }
+            }
+        }
         if (attachments.isNotEmpty()) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 164.dp).verticalScroll(rememberScrollState()),
@@ -1904,8 +2068,12 @@ private fun ChatComposer(
             Column(
                 Modifier.fillMaxWidth()
                     .shadow(if (focused) 6.dp else 2.dp, shape)
-                    .background(if (focused) colors.surfaceContainerHigh else colors.surfaceContainer, shape)
-                    .then(if (focused) Modifier.border(1.dp, colors.primary.copy(alpha = .17f), shape) else Modifier)
+                    .background(if (focused && tablet) colors.surfaceContainerHigh else colors.surfaceContainer, shape)
+                    .then(when {
+                        focused -> Modifier.border(1.dp, colors.primary.copy(alpha = .40f), shape)
+                        !tablet -> Modifier.border(1.dp, colors.outlineVariant, shape)
+                        else -> Modifier
+                    })
                     .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
                 input(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
@@ -1916,7 +2084,14 @@ private fun ChatComposer(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         attachmentButton()
-                        TextButton(onClick = {
+                        if (!tablet) Box {
+                            IconButton({ menuExpanded = true }) { KemoIcon(KemoGlyph.More, stringResource(R.string.quick_actions)) }
+                            DropdownMenu(menuExpanded, { menuExpanded = false }) {
+                                DropdownMenuItem({ Text(stringResource(R.string.m_todo)) }, { menuExpanded = false; onSessionInfo(true) })
+                                DropdownMenuItem({ Text(stringResource(R.string.m_summary)) }, { menuExpanded = false; onSessionInfo(false) })
+                                DropdownMenuItem({ Text(stringResource(R.string.knowledge)) }, { menuExpanded = false; onOpenReference?.invoke() })
+                            }
+                        } else TextButton(onClick = {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                             onOpenReference?.invoke()
@@ -1994,7 +2169,7 @@ private fun ChatComposer(
                                     text = { Text(stringResource(R.string.regenerate_response)) },
                                     leadingIcon = { KemoIcon(KemoGlyph.Regenerate, null, enabled = !chatClosed) },
                                     onClick = { menuExpanded = false; onRetryLastResponse() },
-                                    enabled = !chatClosed,
+                                    enabled = !chatClosed && retryDraft == null,
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.compress_context)) },

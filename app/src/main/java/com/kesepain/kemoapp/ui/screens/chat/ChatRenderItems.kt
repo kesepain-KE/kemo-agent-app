@@ -21,6 +21,16 @@ internal sealed interface ChatRenderItem {
         val last: Boolean
     }
 
+    data class TurnHeader(val entry: ChatEntry, val expanded: Boolean) : ChatRenderItem {
+        override val key = "turn:${entry.id}"
+        override val contentType = "turn"
+    }
+
+    data class MoreSteps(val entry: ChatEntry) : ChatRenderItem {
+        override val key = "steps:${entry.id}"
+        override val contentType = "steps"
+    }
+
     data class AssistantStart(val segment: Assistant, val processExpanded: Boolean?) : ChatRenderItem {
         override val key = "assistant:${segment.entryId}:start"
         override val contentType = "assistant-start"
@@ -120,6 +130,7 @@ internal fun buildChatRenderItems(
     phone: Boolean = false,
     activeRunId: String = "",
     expandedTurns: Set<String> = emptySet(),
+    processes: Map<String, ProcessPage> = emptyMap(),
 ): List<ChatRenderItem> = buildList {
     val liveId = if (streaming) {
         activeRunId.ifBlank { entries.lastOrNull { it.role == ChatRole.ASSISTANT }?.id.orEmpty() }
@@ -136,7 +147,18 @@ internal fun buildChatRenderItems(
     for (entry in entries) when (entry.role) {
         ChatRole.USER -> add(ChatRenderItem.User(entry))
         ChatRole.GUIDANCE -> if (entry.id !in embedded) add(ChatRenderItem.Guidance(entry))
-        ChatRole.ASSISTANT -> addAll(buildOrderedAssistantItems(entry, entry.id == liveId, entry.id in expandedTurns, guidance, phone))
+        ChatRole.ASSISTANT -> {
+            val expanded = entry.id in expandedTurns
+            if (entry.hasProcess && phone) {
+                add(ChatRenderItem.TurnHeader(entry, expanded))
+                if (expanded) {
+                    val page = processes[entry.id]
+                    if (page != null) addAll(page.items)
+                    if (page?.more != false) add(ChatRenderItem.MoreSteps(entry))
+                }
+                addAll(buildOrderedAssistantItems(entry, false, true, guidance, false))
+            } else addAll(buildOrderedAssistantItems(entry, entry.id == liveId, expanded, guidance, phone))
+        }
     }
 }
 
