@@ -262,7 +262,37 @@ class KemoRepository(private val context: Context) {
 
     suspend fun conversations(
         limit: Int = 50, accountId: String? = null, before: String = "", query: String = "",
-    ): JsonElement = call(accountId) { it.conversations(limit, before, query) }
+        date: String? = null, tag: Long? = null,
+    ): JsonElement = call(accountId) { it.conversations(limit, before, query, date, tag) }
+
+    internal inner class Mobile(val account: String) {
+        suspend fun health() = call(account) { it.health() }
+        suspend fun tags(offset: Int) = call(account) { it.tags(offset) }
+        suspend fun sections(columns: String, session: String? = null) = call(account) {
+            it.sections(columns, session?.takeIf(String::isNotBlank))
+        }
+        suspend fun usage(period: String, dimension: String, page: Int, filters: Map<String, String>) =
+            call(account) { it.report(filters + mapOf("period" to period, "dimension" to dimension, "page" to page.toString())) }
+        suspend fun memory(query: String) = call(account) {
+            if (query.isEmpty()) it.memory() else it.searchMemory(jsonBody("query" to query))
+        }
+        suspend fun memoryItem(tier: String, file: String) = call(account) { it.memoryItem(tier, file) }
+        suspend fun sources(ref: String, archive: String?, offset: Int) = call(account) { it.sources(ref, archive, offset) }
+        suspend fun board(session: String) = call(account) { it.board(session) }
+        suspend fun summary(session: String) = call(account) { it.summary(session) }
+        suspend fun decisions(session: String) = call(account) { it.decisions(session) }
+        suspend fun answer(session: String, decision: String, option: String, text: String): JsonElement {
+            require(option.isNotBlank() xor text.isNotBlank())
+            return call(account) {
+                it.answer(session, decision, if (option.isNotBlank()) jsonBody("option_id" to option) else jsonBody("text" to text.trim()))
+            }
+        }
+        suspend fun earlier(session: String, before: Long) = call(account) { it.conversationMessages(session, before = before) }
+        suspend fun process(session: String, turn: String, after: Long) =
+            call(account) { it.conversationMessages(session, view = "process", turn = turn, after = after) }
+        suspend fun tool(session: String, turn: String, seq: Long) =
+            call(account) { it.conversationMessages(session, view = "tool", turn = turn, tool = seq) }
+    }
 
     suspend fun activeConversation(clientId: String, accountId: String? = null): JsonElement =
         call(accountId) { it.activeConversation(clientId) }
@@ -276,9 +306,14 @@ class KemoRepository(private val context: Context) {
     suspend fun closeConversation(id: String, clientId: String = ""): JsonElement =
         call { it.closeConversation(id, clientId) }
     suspend fun compressConversation(id: String): JsonElement = call { it.compressConversation(id) }
-    suspend fun withdrawIntegration(id: String, expectedCount: Int, prompt: String, accountId: String): JsonElement {
+    suspend fun withdrawIntegration(id: String, turn: String, expectedCount: Int, prompt: String, accountId: String, files: Map<String, String>): JsonElement {
         val body = ApiClient.json.encodeToString(
             buildJsonObject {
+                put("expected_integration_id", turn)
+                if (files.isNotEmpty()) {
+                    put("uploaded_files", JsonArray(files.keys.map(::JsonPrimitive)))
+                    put("upload_checksums", JsonObject(files.mapValues { JsonPrimitive(it.value) }))
+                }
                 put("expected_integration_count", expectedCount)
                 put("prompt", prompt)
             },

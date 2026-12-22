@@ -137,6 +137,7 @@ internal fun ChatEntry.applyAssistantEvent(event: StreamEvent, now: Long): ChatE
     is StreamEvent.Usage -> event.value?.let { copy(usage = it) } ?: this
     is StreamEvent.Error -> copy(assistantFinal = null)
     is StreamEvent.Done -> copy(
+        integrationId = event.integrationId.ifBlank { integrationId },
         usage = event.value ?: usage,
         tools = tools.map { tool ->
             if (tool.status != ToolStatus.RUNNING) tool else when {

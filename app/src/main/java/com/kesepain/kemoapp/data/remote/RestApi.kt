@@ -17,15 +17,34 @@ import retrofit2.http.Streaming
 
 interface RestApi {
     @GET("v1/health") suspend fun health(): Response<ResponseBody>
+    @GET("v1/history/tags") suspend fun tags(@Query("offset") offset: Int): Response<ResponseBody>
+    @GET("v1/runtime/tokens") suspend fun report(@retrofit2.http.QueryMap filters: Map<String, String>): Response<ResponseBody>
+    @GET("v1/memory/summary") suspend fun memory(): Response<ResponseBody>
+    @POST("v1/memory/summary") suspend fun searchMemory(@Body body: RequestBody): Response<ResponseBody>
+    @GET("v1/memory/item") suspend fun memoryItem(@Query("tier") tier: String, @Query("filename") file: String): Response<ResponseBody>
+    @GET("v1/memory/sources") suspend fun sources(
+        @Query("memory_ref") ref: String, @Query("archive_id") archive: String?, @Query("offset") offset: Int,
+    ): Response<ResponseBody>
+    @GET("v1/conversations/{id}/summary-card") suspend fun summary(@Path("id") id: String): Response<ResponseBody>
+    @GET("v1/conversations/{id}/todo") suspend fun board(@Path("id") id: String): Response<ResponseBody>
+    @GET("v1/conversations/{id}/decisions") suspend fun decisions(@Path("id") id: String): Response<ResponseBody>
+    @POST("v1/conversations/{id}/decisions/{decision}/answer") suspend fun answer(
+        @Path("id") id: String, @Path("decision") decision: String, @Body body: RequestBody,
+    ): Response<ResponseBody>
     @GET("v1/conversations") suspend fun conversations(
         @Query("limit") limit: Int = 50,
         @Query("before") before: String = "",
         @Query("query") query: String = "",
+        @Query("archive_date") date: String? = null, @Query("tag_id") tag: Long? = null,
     ): Response<ResponseBody>
     @GET("v1/conversations/active") suspend fun activeConversation(@Query("client_id") clientId: String): Response<ResponseBody>
     @POST("v1/conversations/bulk-delete") suspend fun deleteAllConversations(): Response<ResponseBody>
     @retrofit2.http.PATCH("v1/conversations/{id}") suspend fun renameConversation(@Path("id") id: String, @Body body: RequestBody): Response<ResponseBody>
-    @GET("v1/conversations/{id}/messages") suspend fun conversationMessages(@Path("id") id: String, @Query("limit") limit: Int = 100): Response<ResponseBody>
+    @GET("v1/conversations/{id}/messages") suspend fun conversationMessages(
+        @Path("id") id: String, @Query("limit") limit: Int = 20, @Query("view") view: String = "turns",
+        @Query("integration_id") turn: String? = null, @Query("before") before: Long? = null,
+        @Query("after") after: Long? = null, @Query("tool_seq") tool: Long? = null,
+    ): Response<ResponseBody>
     @DELETE("v1/conversations/{id}") suspend fun deleteConversation(
         @Path("id") id: String,
         @Query("client_id") clientId: String = "",
@@ -61,6 +80,9 @@ interface RestApi {
     @POST("v1/cron") suspend fun createCron(@Body body: RequestBody): Response<ResponseBody>
     @PUT("v1/cron/{id}") suspend fun updateCron(@Path("id") id: String, @Body body: RequestBody): Response<ResponseBody>
     @DELETE("v1/cron/{id}") suspend fun deleteCron(@Path("id") id: String): Response<ResponseBody>
+    @GET("v1/status") suspend fun sections(
+        @Query("sections") sections: String, @Query("session_id") session: String?,
+    ): Response<ResponseBody>
     @GET("v1/status") suspend fun status(
         @Query("session_id") sessionId: String = "",
         @Query("client_id") clientId: String = "",

@@ -24,6 +24,9 @@ data class ToolCallUi(
     val startedAtMs: Long = 0,
     val elapsedMs: Long = 0,
     val executionId: String = "",
+    val detailSeq: Long = 0L,
+    val turn: String = "",
+    val session: String = "",
 ) {
     internal val key: String get() = executionId.ifBlank { callId }
 }
@@ -42,6 +45,7 @@ data class ChatAttachmentUi(
     val mimeType: String = "application/octet-stream",
     val mediaKind: String = "file",
     val size: Long = 0,
+    val checksum: String = "",
     val localUri: String = "",
     val loading: Boolean = false,
     val error: String = "",
@@ -77,6 +81,10 @@ data class ChatEntry(
     val assistantParts: List<AssistantPart> = emptyList(),
     val assistantFinal: AssistantFinal? = null,
     val processOwnerId: String = "",
+    val integrationId: String = "",
+    val hasProcess: Boolean = false,
+    val earlierCursor: Long = 0L,
+    val integrationNumber: Long = 0L,
 )
 
 sealed interface StreamEvent {
@@ -105,6 +113,7 @@ sealed interface StreamEvent {
         val finalText: String = "",
         val finalItemIds: Set<String> = emptySet(),
         val liveTools: Set<String> = emptySet(),
+        val integrationId: String = "",
     ) : StreamEvent
 }
 
@@ -172,6 +181,7 @@ class ChatStreamParser {
             finalText = if (status == "completed" && committed && ids.isNotEmpty()) {
                 (metadata?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
             } else "",
+            integrationId = metadata?.text("integration_id").orEmpty().ifBlank { event.text("integration_id") }.ifBlank { root.text("integration_id") },
             finalItemIds = ids,
             liveTools = (metadata?.get("unfinished_tasks") as? JsonArray).orEmpty().mapNotNull { value ->
                 val tool = value as? JsonObject ?: return@mapNotNull null

@@ -9,6 +9,8 @@ import kotlinx.serialization.json.contentOrNull
 
 internal fun parseHistoryMessages(payload: JsonElement, sessionId: String): List<ChatEntry> {
     val root = payload as? JsonObject
+    val reported = (root?.get("session_id") as? JsonPrimitive)?.contentOrNull
+    require(reported.isNullOrBlank() || reported == sessionId)
     val messages = when (payload) {
         is JsonArray -> payload
         is JsonObject -> payload["messages"] as? JsonArray ?: payload["items"] as? JsonArray ?: JsonArray(emptyList())
@@ -33,6 +35,7 @@ internal fun parseHistoryMessages(payload: JsonElement, sessionId: String): List
             mimeType = item.string("mime_type").ifBlank { "application/octet-stream" },
             mediaKind = item.string("media_kind").ifBlank { "file" },
             size = item.number("size"),
+            checksum = item.string("checksum_sha256"),
         )
     }
     fun artifacts(value: JsonElement?): List<ChatMediaUi> = (value as? JsonArray).orEmpty().mapNotNull { element ->
@@ -52,8 +55,13 @@ internal fun parseHistoryMessages(payload: JsonElement, sessionId: String): List
             durationMs = item.number("duration_ms"),
         )
     }
-    if (root?.string("engine") == "cardstream" && root["cards"] is JsonArray) {
-        return parseCardHistory(root, sessionId, ::contentText, ::attachment, ::artifacts)
+    if (root?.get("cards") is JsonArray && (root.string("engine") == "cardstream" || root["integrations"] is JsonArray)) {
+        val entries = parseCardHistory(root, sessionId, ::contentText, ::attachment, ::artifacts)
+        val pagination = root["pagination"] as? JsonObject
+        if (pagination?.string("cursor_unit") == "integration" && pagination["has_more_before"] == JsonPrimitive(true) && entries.isNotEmpty()) {
+            return listOf(entries.first().copy(earlierCursor = pagination.number("next_before"))) + entries.drop(1)
+        }
+        return entries
     }
     val metrics = (root?.get("round_metrics") as? JsonArray).orEmpty()
         .mapNotNull { it as? JsonObject }
@@ -170,12 +178,13 @@ private fun parseCardHistory(
         val userEntries = mutableListOf<ChatEntry>()
         val guidanceEntries = mutableListOf<ChatEntry>()
         val finals = mutableSetOf<Int>()
-        var assistant = ChatEntry("history-$sessionId-$id", ChatRole.ASSISTANT)
+        var assistant = ChatEntry("history-$sessionId-$id", ChatRole.ASSISTANT, integrationId = id,
+            hasProcess = metric?.get("has_process") == JsonPrimitive(true))
         for (card in group) {
             val cardId = "history-$sessionId-${card.string("card_id")}"
             val tool = card["tool"] as? JsonObject
             if (tool != null) {
-                val call = tool.toHistoryTool(cardId)
+                val call = tool.toHistoryTool(cardId).copy(turn = id, session = sessionId, detailSeq = tool.number("detail_seq"))
                 assistant = assistant.recordAssistantTool(call)
                 assistant = assistant.copy(media = assistant.media + artifacts(tool["artifacts"]))
                 continue
@@ -202,7 +211,8 @@ private fun parseCardHistory(
                         )
                         assistant = assistant.recordAssistantGuidance(cardId)
                     } else {
-                        userEntries += ChatEntry(cardId, ChatRole.USER, text = text, attachments = attachments)
+                        userEntries += ChatEntry(cardId, ChatRole.USER, text = text, attachments = attachments, integrationId = id,
+                            integrationNumber = metric?.number("integration_number") ?: 0L)
                     }
                 }
                 "assistant" -> {
@@ -234,7 +244,7 @@ private fun parseCardHistory(
             media = (assistant.media + artifacts(metric?.get("artifacts"))).distinctBy { it.assetId to it.path },
         )
         addAll(userEntries)
-        if (assistant.assistantParts.isNotEmpty() || assistant.media.isNotEmpty()) add(assistant)
+        if (assistant.assistantParts.isNotEmpty() || assistant.media.isNotEmpty() || assistant.hasProcess) add(assistant)
         addAll(guidanceEntries)
     }
 }
@@ -270,3 +280,33 @@ private fun JsonObject.objects(key: String): List<JsonObject> =
 
 private fun JsonObject.number(key: String): Long = (this[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
 private fun JsonObject.string(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+internal fun List<ChatEntry>.recentHistory(): List<ChatEntry> {
+    if (size <= 100) return this
+    val start = (size - 100 until size).firstOrNull { this[it].role == ChatRole.USER && this[it].integrationNumber > 0 }
+        ?: return takeLast(100)
+    return listOf(this[start].copy(earlierCursor = this[start].integrationNumber)) + drop(start + 1)
+}
+
+internal fun withdrawalUploads(history: JsonObject, turn: String, expected: List<ChatAttachmentUi>): Map<String, String>? {
+    val input = history.objects("cards").singleOrNull { card ->
+        card.string("integration_id") == turn && card.string("raw_level") == "initial" &&
+            (card["message"] as? JsonObject)?.string("role") == "user"
+    }?.get("message") as? JsonObject ?: return null
+    val attachments = input["attachments"] as? JsonArray ?: return null
+    if (attachments.size != expected.size || attachments.size > 20) return null
+    val files = linkedMapOf<String, String>()
+    for ((index, value) in attachments.withIndex()) {
+        val item = value as? JsonObject ?: return null
+        val path = item.string("relative_path")
+        val checksum = item.string("checksum_sha256")
+        val original = expected[index]
+        if (item.string("scope") != "file_upload" || item["available"] != JsonPrimitive(true) ||
+            path.isBlank() || path != original.path || path in files ||
+            !checksum.matches(Regex("[0-9a-fA-F]{64}")) ||
+            (original.checksum.isNotBlank() && !checksum.equals(original.checksum, ignoreCase = true))
+        ) return null
+        files[path] = checksum
+    }
+    return files
+}
