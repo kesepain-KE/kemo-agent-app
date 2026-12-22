@@ -10,6 +10,18 @@ import org.junit.Test
 
 class ReasoningEffortOptionsTest {
     @Test
+    fun savedProviderControlsModelCatalog() {
+        val catalog = ApiClient.json.parseToJsonElement(
+            """{"protocol":"chat","data":[{"id":"model-one"},{"id":"model-one"},{"id":"model-two"}]}"""
+        )
+        assertEquals(listOf("model-one", "model-two"), modelCatalogNames(catalog, "chat"))
+        assertTrue(modelCatalogNames(catalog, "kemo").isEmpty())
+        val kemo = ApiClient.json.parseToJsonElement("""{"protocol":"kemo","data":["example"]}""")
+        assertEquals(listOf("example"), modelCatalogNames(kemo, "kemo"))
+        assertTrue(modelCatalogNames(kemo, "chat").isEmpty())
+    }
+
+    @Test
     fun chatUsesFixedFiveEfforts() {
         val result = reasoningEffortOptions("chat", "gpt", "high", null)
         assertEquals(listOf("minimal", "low", "medium", "high", "max"), result.options)

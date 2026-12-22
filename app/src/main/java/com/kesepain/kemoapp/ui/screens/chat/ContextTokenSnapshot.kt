@@ -18,6 +18,7 @@ internal data class ContextTokenSnapshotUi(
     val otherTokens: Long?,
     val totalTokens: Long?,
     val capacityTokens: Long?,
+    val modelWindow: Boolean,
     val inputLimitTokens: Long?,
     val inputLimitSource: String,
     val capabilityUnknown: Boolean,
@@ -60,11 +61,22 @@ internal fun contextTokenSnapshot(
     val cacheHitRate = if (live?.cacheHitRate != null) {
         live.cacheHitRate.doubleOrNull?.takeIf { it in 0.0..1.0 }
     } else storedRate
-    val hasSnapshot = live?.snapshot != null || overview?.containsKey("context_snapshot") == true
-    val primary = live?.snapshot ?: if (hasSnapshot) overview.obj("context_snapshot") else window.obj("tokens")
+    val runtime = root.obj("runtime")
+    val scoped = runtime.obj("context").takeIf {
+        statusMatches && root?.get("resolved_session_id") == JsonPrimitive(sessionId) &&
+            (runtime["included_sections"] as? kotlinx.serialization.json.JsonArray)?.contains(JsonPrimitive("summary")) == true
+    }
+    val hasSnapshot = live?.snapshot != null || scoped != null || overview?.containsKey("context_snapshot") == true
+    val primary = live?.snapshot ?: when {
+        scoped != null -> scoped.obj("context_snapshot")
+        hasSnapshot -> overview.obj("context_snapshot")
+        else -> window.obj("tokens")
+    }
     val source = primary.text("source")
     val total = primary.long("total_tokens")
-    val capacity = primary.long("capacity_tokens")?.takeIf { it > 0 }
+    val declaredWindow = primary.long("context_window_tokens")?.takeIf { it > 0 && primary.text("context_window_source") == "model" }
+    val capacity = declaredWindow ?: primary.long("input_limit_tokens")?.takeIf { it > 0 && primary.text("input_limit_source") == "max_input_tokens" }
+        ?: primary.long("capacity_tokens")?.takeIf { it > 0 }
         ?: overview.obj("context").long("limit")?.takeIf { it > 0 }
     val primaryAvailable = if (hasSnapshot) primary.bool("available") == true else !source.equals("unavailable", ignoreCase = true)
     val available = primaryAvailable && total != null && capacity != null
@@ -78,13 +90,14 @@ internal fun contextTokenSnapshot(
         otherTokens = primary.long("other_tokens"),
         totalTokens = total,
         capacityTokens = capacity,
+        modelWindow = declaredWindow != null,
         inputLimitTokens = primary.long("input_limit_tokens")?.takeIf { it > 0 && available },
         inputLimitSource = primary.text("input_limit_source"),
         capabilityUnknown = primary.bool("capability_unknown") == true,
         compressionThreshold = primary.long("compression_threshold")?.takeIf { available },
         activeCards = primary.long("cards_active") ?: session.long("cards_active") ?: conversation.long("cards_active"),
         historyLastSeq = primary.long("last_seq") ?: session.long("last_seq") ?: conversation.long("last_seq"),
-        integrationCount = session.long("integration_count") ?: conversation.long("integration_count"),
+        integrationCount = scoped?.long("integration_count") ?: session.long("integration_count") ?: conversation.long("integration_count"),
         toolCalls = session.long("session_tool_calls") ?: conversation.long("session_tool_calls") ?: conversation.long("total_tool_calls"),
         percent = if (primaryAvailable && total != null && capacity != null) total / capacity.toDouble() * 100.0 else 0.0,
         cacheHitRate = cacheHitRate,

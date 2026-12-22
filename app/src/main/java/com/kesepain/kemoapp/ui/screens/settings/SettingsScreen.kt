@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.border
+import com.kesepain.kemoapp.ui.theme.LocalTabletDesign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,9 @@ fun SettingsScreen(
     onResetTheme: () -> Unit,
 ) {
     val phone = LocalKemoDesign.current
+    val mobile = phone && !LocalTabletDesign.current
+    val border = if (mobile) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+    val panelColor = if (mobile) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val context = LocalContext.current
     var languageExpanded by remember { mutableStateOf(false) }
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -70,7 +75,7 @@ fun SettingsScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!phone) item { Text(stringResource(R.string.theme_settings), style = MaterialTheme.typography.headlineSmall) }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), border = border, colors = CardDefaults.cardColors(containerColor = panelColor)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,8 +84,26 @@ fun SettingsScreen(
                         }
                     }
                     Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        KemoTone.entries.forEach { tone ->
+                    if (mobile) {
+                        listOf(
+                            Triple(KemoTone.Purple, R.string.m_white, androidx.compose.ui.graphics.Color.White),
+                            Triple(KemoTone.Logo, R.string.m_logo, KemoTone.Logo.seed),
+                            Triple(KemoTone.Green, R.string.m_green, androidx.compose.ui.graphics.Color(0xFF367661)),
+                            Triple(KemoTone.Blue, R.string.m_blue, androidx.compose.ui.graphics.Color(0xFF5864B3)),
+                            Triple(KemoTone.Orange, R.string.m_orange, KemoTone.Orange.seed),
+                        ).forEach { (tone, label, swatch) ->
+                            val selected = preferences.tone == tone.name && !preferences.dynamicColor
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onTone(tone.name) }.padding(vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(Modifier.size(26.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).background(swatch, CircleShape))
+                                Text(stringResource(label), Modifier.weight(1f))
+                                if (selected) Text("✓", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        KemoTone.entries.filterNot { it == KemoTone.Logo }.forEach { tone ->
                             val isWarm = LocalKemoDesign.current && tone == KemoTone.Purple
                             val seed = if (isWarm) phoneAccent(MaterialTheme.colorScheme.surface.luminance() < .5f) else tone.seed
                             Box(
@@ -97,7 +120,7 @@ fun SettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), border = border, colors = CardDefaults.cardColors(containerColor = panelColor)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(stringResource(R.string.restore_theme), style = MaterialTheme.typography.titleMedium)
@@ -108,7 +131,7 @@ fun SettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), border = border, colors = CardDefaults.cardColors(containerColor = panelColor)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.background_theme), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.background_theme_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -131,7 +154,7 @@ fun SettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), border = border, colors = CardDefaults.cardColors(containerColor = panelColor)) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,

@@ -116,7 +116,7 @@
     <string name="security">Security</string>
     <string name="auto_lock">Lock after 5 minutes in background</string>
     <string name="about">About</string>
-    <string name="version">Version 2.1.0</string>
+    <string name="version">Version 2.2.0</string>
     <string name="version_details">Version details</string>
     <string name="main_version">Main version</string>
     <string name="core_version">Core version</string>
@@ -205,8 +205,8 @@
     <string name="no_models">No models available</string>
     <string name="choose_model">Choose model</string>
     <string name="kemo_model_selection">Kemo protocol model</string>
-    <string name="kemo_models_secure_hint">The bridge securely loads this list with the saved Kemo credentials</string>
-    <string name="kemo_models_save_first">Save the Kemo protocol configuration before refreshing the model list</string>
+    <string name="kemo_models_secure_hint">Models are fetched using the saved protocol and credentials</string>
+    <string name="kemo_models_save_first">Save the protocol settings before refreshing models</string>
     <string name="no_scheduled_tasks">No scheduled tasks</string>
     <string name="metric_version">Version</string>
     <string name="metric_upstream">Upstream</string>
@@ -472,7 +472,7 @@
     <string name="restore_theme_summary">Restore system mode and the default accent, and remove the custom background</string>
     <string name="restore">Restore</string>
     <string name="background_theme">Custom background</string>
-    <string name="background_theme_summary">Upload an image or video as the global background with a subtle glass effect</string>
+    <string name="background_theme_summary">Choose an image or video for the app background. Changes apply immediately.</string>
     <string name="upload_background">Upload background</string>
     <string name="replace_background">Replace background</string>
     <string name="background_image_active">A static image background is active</string>

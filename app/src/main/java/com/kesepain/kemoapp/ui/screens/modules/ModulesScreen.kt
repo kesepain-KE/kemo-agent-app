@@ -37,6 +37,7 @@ internal fun ModulesScreen(
     available: Boolean,
     detail: TabletDetail? = null,
     onDetail: ((TabletDetail) -> Unit)? = null,
+    headerInToolbar: Boolean = false,
 ) {
     val expandItems = remember(expands) { expansionReferences(expands) }
     val senseItems = remember(senses) { perceptionReferences(senses) }
@@ -56,7 +57,7 @@ internal fun ModulesScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        item {
+        if (!headerInToolbar) item {
             SectionHeader(stringResource(R.string.modules_title), glyph = KemoGlyph.Modules) {
                 if (available) RefreshButton(onClick = onRefresh, loading = loading)
             }

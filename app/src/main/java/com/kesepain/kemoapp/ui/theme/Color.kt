@@ -10,6 +10,7 @@ enum class KemoTone(val seed: Color) {
     Blue(Color(0xFF4355B9)),
     Green(Color(0xFF006A60)),
     Orange(Color(0xFF8B5000)),
+    Logo(Color(0xFF6C66F2)),
 }
 
 object KemoColors {
@@ -78,7 +79,7 @@ private val orangeDark = TonePalette(
 
 fun kemoColorScheme(tone: KemoTone, dark: Boolean): ColorScheme {
     val palette = when (tone) {
-        KemoTone.Purple -> if (dark) purpleDark else purpleLight
+        KemoTone.Logo, KemoTone.Purple -> if (dark) purpleDark else purpleLight
         KemoTone.Blue -> if (dark) blueDark else blueLight
         KemoTone.Green -> if (dark) greenDark else greenLight
         KemoTone.Orange -> if (dark) orangeDark else orangeLight

@@ -9,6 +9,40 @@ import androidx.compose.ui.text.font.FontWeight
 internal val LocalTabletDesign = staticCompositionLocalOf { false }
 internal val LocalKemoDesign = staticCompositionLocalOf { false }
 
+// Keep the vector artwork key independent of the active color scheme.
+internal fun ColorScheme.mobileSurfaces(dark: Boolean, tone: KemoTone?): ColorScheme {
+    fun pair(light: Long, night: Long) = Color(if (dark) night else light)
+    val paper = pair(0xFFFFFFFF, 0xFF191816)
+    val card = pair(0xFFFFFFFF, 0xFF201F1D)
+    val ink = pair(0xFF181D25, 0xFFE9E7E3)
+    val inset = pair(0xFFF5F6F9, 0xFF2B2927)
+    val muted = pair(0xFF45505F, 0xFFB3ADA6)
+    val action = when (tone) {
+        KemoTone.Purple -> pair(0xFF22252B, 0xFFF0F0F0)
+        KemoTone.Logo -> pair(0xFF564ED8, 0xFFBCBCFF)
+        KemoTone.Green -> pair(0xFF367661, 0xFF8FD5BD)
+        KemoTone.Blue -> pair(0xFF5864B3, 0xFFBBC3FF)
+        else -> primary
+    }
+    val selected = when (tone) {
+        KemoTone.Purple -> pair(0xFFF0F2F9, 0xFF292726)
+        KemoTone.Logo -> pair(0xFFEFEEFF, 0xFF30304C)
+        else -> primaryContainer
+    }
+    return copy(
+        background = paper, onBackground = ink, surface = paper, onSurface = ink,
+        surfaceContainerLowest = paper, surfaceContainerLow = inset, surfaceContainer = card,
+        surfaceContainerHigh = pair(0xFFEEF1F4, 0xFF262523), surfaceContainerHighest = inset,
+        surfaceVariant = inset, onSurfaceVariant = muted, surfaceTint = Color.Transparent,
+        primary = action, onPrimary = pair(0xFFFFFFFF, 0xFF191919),
+        primaryContainer = selected, onPrimaryContainer = ink,
+        secondary = muted, onSecondary = paper, secondaryContainer = selected, onSecondaryContainer = ink,
+        tertiary = action, onTertiary = paper, tertiaryContainer = selected, onTertiaryContainer = ink,
+        outline = pair(0xFF576374, 0xFFAAA49D), outlineVariant = pair(0xFFE1E4E9, 0xFF41403E),
+        inverseSurface = ink, inverseOnSurface = paper, inversePrimary = paper,
+    )
+}
+
 internal fun phoneAccent(dark: Boolean): Color = if (dark) Color(0xFFD97757) else Color(0xFFC96442)
 
 internal fun ColorScheme.kemoSurfaces(dark: Boolean, useDesignAccent: Boolean): ColorScheme {

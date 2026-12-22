@@ -23,7 +23,7 @@ import com.kesepain.kemoapp.R
 import com.kesepain.kemoapp.ui.theme.LocalKemoDesign
 
 @Composable
-fun AppSettingsScreen(downloadDirectoryUri: String, onDownloadDirectoryChanged: (String) -> Unit) {
+fun AppSettingsScreen(downloadDirectoryUri: String, onDownloadDirectoryChanged: (String) -> Unit, open: ((String) -> Unit)? = null) {
     val phone = LocalKemoDesign.current
     val context = LocalContext.current
     val directoryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -43,6 +43,17 @@ fun AppSettingsScreen(downloadDirectoryUri: String, onDownloadDirectoryChanged: 
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!phone) item { Text(stringResource(R.string.app_configuration), style = MaterialTheme.typography.headlineSmall) }
+        if (open != null) item {
+            com.kesepain.kemoapp.ui.navigation.Paper {
+                listOf(
+                    Triple(com.kesepain.kemoapp.ui.components.KemoGlyph.Theme, R.string.theme_settings, "settings"),
+                    Triple(com.kesepain.kemoapp.ui.components.KemoGlyph.Notifications, R.string.push_notifications, "notifications"),
+                    Triple(com.kesepain.kemoapp.ui.components.KemoGlyph.Security, R.string.security, "security"),
+                ).forEach { (glyph, name, route) ->
+                    com.kesepain.kemoapp.ui.navigation.MobileLink(glyph, stringResource(name)) { open(route) }
+                }
+            }
+        }
         item { PermissionCenterCard() }
         item {
             Card(

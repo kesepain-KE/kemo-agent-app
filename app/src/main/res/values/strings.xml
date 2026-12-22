@@ -116,7 +116,7 @@
     <string name="security">安全</string>
     <string name="auto_lock">后台 5 分钟自动锁定</string>
     <string name="about">关于</string>
-    <string name="version">版本 2.1.0</string>
+    <string name="version">版本 2.2.0</string>
     <string name="version_details">版本详情</string>
     <string name="main_version">主版本</string>
     <string name="core_version">核心版本</string>
@@ -205,8 +205,8 @@
     <string name="no_models">暂无可用模型</string>
     <string name="choose_model">选择模型</string>
     <string name="kemo_model_selection">Kemo 协议模型</string>
-    <string name="kemo_models_secure_hint">列表由桥接服务使用已保存的 Kemo 凭证安全获取</string>
-    <string name="kemo_models_save_first">请先保存 Kemo 协议配置，再刷新模型列表</string>
+    <string name="kemo_models_secure_hint">模型列表使用已保存的协议和凭据获取</string>
+    <string name="kemo_models_save_first">请先保存协议配置，再刷新模型列表</string>
     <string name="no_scheduled_tasks">暂无定时任务</string>
     <string name="metric_version">版本</string>
     <string name="metric_upstream">上游连接</string>
@@ -472,7 +472,7 @@
     <string name="restore_theme_summary">恢复跟随系统、默认强调色，并移除自定义背景</string>
     <string name="restore">恢复</string>
     <string name="background_theme">自定义背景</string>
-    <string name="background_theme_summary">上传静态图片或视频作为全局背景，界面会自动应用轻微毛玻璃效果</string>
+    <string name="background_theme_summary">选择图片或视频作为全局背景，更换后立即生效。</string>
     <string name="upload_background">上传背景</string>
     <string name="replace_background">更换背景</string>
     <string name="background_image_active">当前正在使用静态图片背景</string>

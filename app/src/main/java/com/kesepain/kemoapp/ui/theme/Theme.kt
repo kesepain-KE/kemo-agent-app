@@ -34,7 +34,9 @@ fun KemoTheme(
         if (darkTheme) dynamicDarkColorScheme(view.context) else dynamicLightColorScheme(view.context)
     } else kemoColorScheme(tone, darkTheme)
     val kemoDesign = phoneDesign || tabletDesign
-    val baseScheme = if (kemoDesign) {
+    val baseScheme = if (phoneDesign) {
+        palette.mobileSurfaces(darkTheme, tone.takeUnless { dynamic })
+    } else if (kemoDesign) {
         palette.kemoSurfaces(darkTheme, useDesignAccent = !dynamic && tone == KemoTone.Purple)
     } else palette
     val scheme = if (backgroundActive) {
@@ -52,8 +54,9 @@ fun KemoTheme(
             tertiaryContainer = baseScheme.tertiaryContainer.copy(alpha = 0.76f),
         )
     } else baseScheme
-    val iconPalette = remember(view.context, LocalConfiguration.current, darkTheme, scheme.primary) {
-        KemoIconPalette(view.context, darkTheme, scheme.primary)
+    val iconAccent = if (phoneDesign && !dynamic && tone == KemoTone.Logo && !darkTheme) tone.seed else scheme.primary
+    val iconPalette = remember(view.context, LocalConfiguration.current, darkTheme, iconAccent) {
+        KemoIconPalette(view.context, darkTheme, iconAccent)
     }
     if (!view.isInEditMode) {
         SideEffect {

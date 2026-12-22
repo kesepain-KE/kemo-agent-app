@@ -33,6 +33,16 @@ import com.kesepain.kemoapp.ui.components.RefreshButton
 import com.kesepain.kemoapp.ui.components.records
 import com.kesepain.kemoapp.ui.components.stringItems
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+internal fun modelCatalogNames(models: JsonElement?, protocol: String): List<String> {
+    val source = ((models as? JsonObject)?.get("protocol") as? JsonPrimitive)?.content
+    if (!source.isNullOrBlank() && !source.equals(protocol, ignoreCase = true)) return emptyList()
+    val records = models.records("models", "items", "data")
+    return (records.map { it.text("id", "name", "model") } + models.stringItems("models", "items", "data"))
+        .filter(String::isNotBlank).distinct()
+}
 
 @Composable
 fun AgentConfigScreen(
@@ -50,10 +60,13 @@ fun AgentConfigScreen(
 ) {
     var draft by remember { mutableStateOf(UserConfigDraft.from(value)) }
     val savedProviderType = UserConfigDraft.from(value).providerType
-    val modelRecords = models.records("models", "items", "data")
+    val savedProtocol = value != null && draft.providerType.equals(savedProviderType, ignoreCase = true)
+    val kemo = draft.providerType.equals("kemo", ignoreCase = true)
+    val catalog = remember(models, savedProtocol, draft.providerType) {
+        if (savedProtocol) modelCatalogNames(models, draft.providerType) else emptyList()
+    }
     val modelNames = (
-        modelRecords.map { it.text("id", "name", "model") } +
-            models.stringItems("models", "items", "data") +
+        catalog +
             listOf(draft.model, draft.agentDefault, draft.agentCheap, draft.agentReasoning) +
             draft.multimodal.values
         ).filter(String::isNotBlank).distinct()
@@ -61,16 +74,16 @@ fun AgentConfigScreen(
         protocol = draft.providerType,
         model = draft.model,
         configuredEffort = draft.reasoningEffort,
-        capabilities = modelCapabilities,
+        capabilities = modelCapabilities.takeIf { savedProtocol },
     )
     LaunchedEffect(value) {
         val loaded = UserConfigDraft.from(value)
         draft = loaded
-        if (loaded.providerType.equals("kemo", ignoreCase = true)) onModelsRefresh()
+        if (value != null) onModelsRefresh()
     }
     LaunchedEffect(Unit) { onRefresh() }
-    LaunchedEffect(savedProviderType, draft.model) {
-        if (savedProviderType.equals("kemo", ignoreCase = true) && draft.model.isNotBlank()) {
+    LaunchedEffect(savedProtocol, kemo, draft.model) {
+        if (savedProtocol && kemo && draft.model.isNotBlank()) {
             onCapabilitiesRefresh(draft.model, false)
         }
     }
@@ -123,40 +136,33 @@ fun AgentConfigScreen(
                         },
                     ),
                 ) { draft = draft.copy(reasoningEffort = it) }
-                if (draft.providerType.equals("kemo", ignoreCase = true)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(if (savedProviderType.equals("kemo", ignoreCase = true)) R.string.kemo_models_secure_hint else R.string.kemo_models_save_first),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RefreshButton(
-                            onClick = {
-                                onModelsRefresh()
-                                if (draft.model.isNotBlank()) onCapabilitiesRefresh(draft.model, true)
-                            },
-                            enabled = savedProviderType.equals("kemo", ignoreCase = true),
-                            loading = modelsRefreshing,
-                        )
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = when {
-                            capabilitiesRefreshing -> stringResource(R.string.reasoning_effort_loading)
-                            reasoning.available -> stringResource(R.string.reasoning_effort_hint_kemo)
-                            reasoning.warning.isNotBlank() -> reasoning.warning
-                            else -> stringResource(R.string.reasoning_effort_unavailable)
-                        },
+                        stringResource(if (savedProtocol) R.string.kemo_models_secure_hint else R.string.kemo_models_save_first),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
-                } else {
-                    Text(
-                        stringResource(R.string.reasoning_effort_hint_chat),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    RefreshButton(
+                        onClick = {
+                            onModelsRefresh()
+                            if (kemo && draft.model.isNotBlank()) onCapabilitiesRefresh(draft.model, true)
+                        },
+                        enabled = savedProtocol,
+                        loading = modelsRefreshing,
                     )
                 }
+                Text(
+                    text = when {
+                        !kemo -> stringResource(R.string.reasoning_effort_hint_chat)
+                        capabilitiesRefreshing -> stringResource(R.string.reasoning_effort_loading)
+                        reasoning.available -> stringResource(R.string.reasoning_effort_hint_kemo)
+                        reasoning.warning.isNotBlank() -> reasoning.warning
+                        else -> stringResource(R.string.reasoning_effort_unavailable)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 ConfigTextField(stringResource(R.string.base_url), draft.baseUrl) { draft = draft.copy(baseUrl = it) }
                 OutlinedTextField(
                     draft.apiKey,

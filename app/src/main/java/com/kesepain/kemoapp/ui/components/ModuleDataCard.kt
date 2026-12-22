@@ -59,11 +59,13 @@ internal fun ModuleDataCard(
         TabletDetailContent(details)
         return
     }
+    val mobile = com.kesepain.kemoapp.ui.theme.LocalKemoDesign.current && !com.kesepain.kemoapp.ui.theme.LocalTabletDesign.current
     Card(
         onClick = onOpenDetails ?: { showDetails = true },
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp, max = 144.dp),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        border = if (mobile) androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant) else null,
+        colors = CardDefaults.cardColors(containerColor = if (mobile) colors.surfaceContainer else colors.surfaceContainerLow),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

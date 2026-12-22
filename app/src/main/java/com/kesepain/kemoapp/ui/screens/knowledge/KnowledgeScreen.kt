@@ -63,6 +63,7 @@ internal fun KnowledgeScreen(
     onReference: ((RemoteFile) -> Unit)? = null,
     readOnly: Boolean = false,
     onPreview: ((RemoteFile) -> Unit)? = null,
+    headerInToolbar: Boolean = false,
 ) {
     val index = remember(value) { KnowledgeIndex.parse(value) }
     var scope by rememberSaveable(accountId) { mutableStateOf("") }
@@ -90,7 +91,7 @@ internal fun KnowledgeScreen(
         location?.let(index::children).orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        SectionHeader(stringResource(R.string.knowledge), glyph = KemoGlyph.Knowledge) {
+        if (!headerInToolbar) SectionHeader(stringResource(R.string.knowledge), glyph = KemoGlyph.Knowledge) {
             if (available) RefreshButton(onClick = onRefresh, loading = loading)
         }
         KnowledgePath(location, navigate)

@@ -70,13 +70,35 @@ internal data class ScheduledTask(
     }
 }
 
-internal data class ScheduledTaskContent(val system: Boolean, val prompt: String) {
+internal data class CronAttempt(
+    val time: String,
+    val status: String,
+    val duration: Long?,
+    val number: String,
+    val error: String,
+    val retry: String,
+)
+
+internal data class ScheduledTaskContent(
+    val system: Boolean,
+    val prompt: String,
+    val occurrences: List<List<CronAttempt>>? = null,
+) {
     companion object {
         fun fromDetail(value: JsonElement, id: String): ScheduledTaskContent {
             val task = ((value as? JsonObject)?.get("cron_task") as? JsonObject)?.let(::JsonRecord)
             require(task?.text("task_id") == id) { "unexpected scheduled task detail" }
             val system = task.boolean("user_defined") == false || task.text("exec_mode") == "system"
-            return ScheduledTaskContent(system, if (system) "" else task.text("prompt"))
+            val runs = if (task.element("occurrences") is kotlinx.serialization.json.JsonArray) {
+                task.children("occurrences").map { occurrence ->
+                    occurrence.children("attempts").map { row ->
+                        CronAttempt(row.text("executed_at"), row.text("attempt_status", "status"),
+                            row.text("duration_ms").toLongOrNull()?.takeIf { it >= 0 }, row.text("run_attempt"),
+                            row.text("failure_code", "failure_category"), row.text("next_retry_at"))
+                    }
+                }.filter { it.isNotEmpty() }
+            } else null
+            return ScheduledTaskContent(system, if (system) "" else task.text("prompt"), runs)
         }
     }
 }
@@ -90,6 +112,7 @@ internal fun CronTaskCard(
     inPane: Boolean = false,
 ) {
     var open by remember(task.id) { mutableStateOf(false) }
+    val mobile = com.kesepain.kemoapp.ui.theme.LocalKemoDesign.current && !com.kesepain.kemoapp.ui.theme.LocalTabletDesign.current
     val cadence = scheduleText(task)
     val details: @Composable ColumnScope.() -> Unit = {
         Text(stringResource(R.string.cron_execution_content), style = MaterialTheme.typography.titleSmall)
@@ -113,7 +136,8 @@ internal fun CronTaskCard(
         onClick = onOpenDetails ?: { open = true },
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = if (mobile) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        colors = CardDefaults.cardColors(containerColor = if (mobile) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,9 +159,10 @@ internal fun CronTaskCard(
 
 @Composable
 private fun CronContent(task: ScheduledTask, readCron: suspend (String) -> JsonElement, available: Boolean) {
+    val mobile = com.kesepain.kemoapp.ui.theme.LocalKemoDesign.current && !com.kesepain.kemoapp.ui.theme.LocalTabletDesign.current
     if (task.userDefined == false) {
         Text(stringResource(R.string.cron_system_content), style = MaterialTheme.typography.bodyMedium)
-        return
+        if (!mobile || !available) return
     }
     if (!available) {
         Text(stringResource(R.string.reference_read_failed), style = MaterialTheme.typography.bodyMedium)
@@ -163,6 +188,7 @@ private fun CronContent(task: ScheduledTask, readCron: suspend (String) -> JsonE
     val content = loaded
     val message = issue
     when {
+        content != null && task.userDefined == false -> Unit
         content != null -> when {
             content.system -> Text(stringResource(R.string.cron_system_content), style = MaterialTheme.typography.bodyMedium)
             content.prompt.isBlank() -> Text(stringResource(R.string.cron_empty_content), style = MaterialTheme.typography.bodyMedium)
@@ -177,6 +203,23 @@ private fun CronContent(task: ScheduledTask, readCron: suspend (String) -> JsonE
         else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Text(stringResource(R.string.cron_content_loading), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (mobile) content?.occurrences?.let { runs ->
+        HorizontalDivider()
+        Text(stringResource(R.string.m_attempts), style = MaterialTheme.typography.titleSmall)
+        if (runs.isEmpty()) Text(stringResource(R.string.m_empty), style = MaterialTheme.typography.bodySmall)
+        runs.forEachIndexed { index, attempts ->
+            if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            attempts.forEach { run ->
+                DetailRow(formatRunTime(run.time).take(19).ifEmpty { "—" }) {
+                    StatusChip(run.status.ifBlank { "—" })
+                    val details = listOfNotNull(run.number.takeIf(String::isNotBlank)?.let { "#$it" },
+                        run.duration?.let { "${it} ms" }, run.error.takeIf(String::isNotBlank))
+                    if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                }
+                if (run.retry.isNotEmpty()) DetailRow(stringResource(R.string.cron_next_run)) { Text(formatRunTime(run.retry)) }
+            }
         }
     }
 }

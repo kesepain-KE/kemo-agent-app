@@ -11,6 +11,19 @@ import org.junit.Test
 
 class ContextTokenSnapshotTest {
     @Test
+    fun scopedModelWindowOverridesInputBudgetWithoutMixingSessions() {
+        val status = ApiClient.json.parseToJsonElement(
+            """{"resolved_session_id":"one","runtime":{"included_sections":["summary"],"context":{
+              "available":true,"context_snapshot":{"available":true,"total_tokens":140,"capacity_tokens":200,
+              "input_limit_tokens":180,"input_limit_source":"max_input_tokens",
+              "context_window_tokens":400,"context_window_source":"model"}}}}""",
+        )
+        assertEquals(35.0, contextTokenSnapshot(status, "one").percent, 0.001)
+        assertFalse(contextTokenSnapshot(status, "two").available)
+        assertFalse(contextTokenSnapshot(status, "").available)
+    }
+
+    @Test
     fun newSnapshotOverridesStaleCompatibilityWindow() {
         val value = ApiClient.json.parseToJsonElement(
             """{
@@ -102,7 +115,8 @@ class ContextTokenSnapshotTest {
         ).map { requireNotNull(parser.parsePayload(it)) }
         val live = null.withRunEvents("chat", events)
         val current = contextTokenSnapshot(status, "chat", live)
-        assertEquals(70.0, current.percent, 0.001)
+        assertEquals(180L, current.capacityTokens)
+        assertEquals(140.0 / 180.0 * 100, current.percent, 0.001)
         assertEquals(40L, current.otherTokens)
         assertEquals(180L, current.inputLimitTokens)
         assertEquals("max_input_tokens", current.inputLimitSource)
