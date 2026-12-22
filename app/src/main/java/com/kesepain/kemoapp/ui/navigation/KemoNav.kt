@@ -77,7 +77,7 @@ import com.kesepain.kemoapp.ui.components.KemoGlyph
 import com.kesepain.kemoapp.ui.components.KemoIcon
 import com.kesepain.kemoapp.ui.components.TabletDetail
 import com.kesepain.kemoapp.ui.components.records
-import com.kesepain.kemoapp.ui.components.stringItems
+import com.kesepain.kemoapp.ui.screens.config.modelCatalogNames
 import com.kesepain.kemoapp.ui.screens.chat.ChatScreen
 import com.kesepain.kemoapp.ui.screens.chat.HistoryDrawer
 import com.kesepain.kemoapp.ui.screens.chat.HistoryActions
@@ -85,7 +85,6 @@ import com.kesepain.kemoapp.ui.screens.chat.HistoryUi
 import com.kesepain.kemoapp.ui.screens.chat.ChatControls
 import com.kesepain.kemoapp.ui.screens.chat.TabletChatControls
 import com.kesepain.kemoapp.ui.screens.chat.PhoneDrawerLinks
-import com.kesepain.kemoapp.ui.screens.chat.PhoneDrawerShortcut
 import com.kesepain.kemoapp.ui.screens.knowledge.KnowledgeScreen
 import com.kesepain.kemoapp.ui.screens.knowledge.KnowledgeIndex
 import com.kesepain.kemoapp.ui.screens.connect.ConnectScreen
@@ -162,8 +161,17 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
         scope.launch { drawer.open() }
     }
     val openWorkbench: (WorkbenchSection) -> Unit = { section ->
-        workbenchSection = section
-        navController.navigate("workbench") { launchSingleTop = true }
+        if (phone) {
+            val destination = when (section) {
+                WorkbenchSection.Reference -> "knowledge"
+                WorkbenchSection.Plans -> "plans"
+                else -> "workbench"
+            }
+            navController.navigate(destination) { launchSingleTop = true }
+        } else {
+            workbenchSection = section
+            navController.navigate("workbench") { launchSingleTop = true }
+        }
     }
     LaunchedEffect(route) {
         if (phone && initialTask && route == "chat" && !widgetOpened) {
@@ -176,10 +184,8 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
         reasoningEffortOptions(state.agentConfig, state.modelCapabilities)
     }
     val chatControls = if (modern) {
-        val models = remember(state.models) {
-            val records = state.models.records("models", "items", "data")
-            (records.map { it.text("id", "name", "model") } + state.models.stringItems("models", "items", "data"))
-                .filter(String::isNotBlank).distinct()
+        val models = remember(state.models, reasoning.protocol) {
+            modelCatalogNames(state.models, reasoning.protocol)
         }
         val selected = remember(state.models) {
             (state.models as? JsonObject)?.let(::JsonRecord)?.text("current_model", "selected_model").orEmpty()
@@ -291,6 +297,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
     val historyUi = HistoryUi(
         state.conversations, state.historyQuery, state.historyIssue, "refresh:history" in pendingKeys,
         state.preferences.historyMarks, state.preferences.currentAccountId,
+        date = state.historyDate, tag = state.historyTag,
         available = state.configured, allowChanges = state.configured && !state.streaming && !state.busy,
     )
     val historyActions = HistoryActions(
@@ -317,7 +324,9 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
     }
     val settingsPage: @Composable (String, Boolean, (String?) -> Unit, () -> Unit) -> Unit = { page, inPane, openConnection, onBack ->
         when (page) {
-            "status" -> {
+            "status" -> if (phone) {
+                key(state.preferences.currentAccountId) { MobileStatus(state) { onOpenPage("usage") } }
+            } else {
                 LaunchedEffect(state.preferences.currentAccountId, state.configured) {
                     if (state.configured) viewModel.loadStatus()
                 }
@@ -372,7 +381,8 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                 )
             }
             "app-settings" -> {
-                AppSettingsScreen(state.preferences.downloadDirectoryUri, viewModel::setDownloadDirectoryUri)
+                AppSettingsScreen(state.preferences.downloadDirectoryUri, viewModel::setDownloadDirectoryUri,
+                    if (phone) onOpenPage else null)
             }
             "notifications" -> {
                 NotificationsScreen(state.preferences.notifications, viewModel::setNotifications)
@@ -515,10 +525,19 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (modern && !immersive && route.isNotEmpty() && route !in setOf("chat", "workbench", "app-about")) {
+                        val reload: (() -> Unit)? = if (phone && state.configured) when (route) {
+                            "cron" -> viewModel::loadCron
+                            "plans" -> viewModel::loadTasks
+                            "modules" -> viewModel::loadModules
+                            "knowledge" -> viewModel::loadKnowledge
+                            else -> null
+                        } else null
                         PhonePageHeader(
                             stringResource(phonePageTitle(route)),
                             onBack = { navController.popBackStack() },
-                            onDrawer = if (phone && route in setOf("cron", "status", "modules", "knowledge")) openDrawer else null,
+                            onDrawer = if (phone && route == "status") openDrawer else null,
+                            refresh = reload,
+                            refreshing = "refresh:${if (route == "plans") "tasks" else route}" in pendingKeys,
                         )
                     }
                     NavHost(
@@ -535,6 +554,10 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                 key(state.preferences.currentAccountId) {
                     val showChat: @Composable (ChatControls?, TabletChatControls?) -> Unit = { controls, tabletControls ->
                         ChatScreen(
+                            initialStatusPending = pendingKeys.any { it.startsWith("initial-status:${state.preferences.currentAccountId}:") },
+                            earlierBusy = "history:earlier" in pendingKeys,
+                            onEarlier = viewModel::earlierTurns,
+                            onUsage = { onOpenPage("usage") },
                             entries = state.chatEntries,
                             historyUi = historyUi,
                             historyActions = historyActions,
@@ -550,6 +573,8 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                             onNewConversation = viewModel::newConversation,
                             onClearConversation = viewModel::clearConversation,
                             onRetryLastResponse = viewModel::retryLastResponse,
+                            retryDraft = state.retryDraft,
+                            onTakeRetryDraft = viewModel::takeRetryDraft,
                             onCompressConversation = viewModel::compressConversation,
                             onSaveAndNewConversation = viewModel::saveAndNewConversation,
                             onCopied = viewModel::reportCopied,
@@ -696,6 +721,18 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     } else showChat(chatControls, null)
                 }
             }
+            composable("usage") { key(state.preferences.currentAccountId) { MobileUsage() } }
+            composable("memory") { key(state.preferences.currentAccountId) { MobileMemory() } }
+            composable("skills") { TabletSkills(state.preferences.currentAccountId, state.configured, viewModel::readSkills) }
+            composable("plans") {
+                LaunchedEffect(state.preferences.currentAccountId, state.chatSessionId, state.configured) { if (state.configured) viewModel.loadTasks() }
+                TasksScreen(state.tasks, null, pendingKeys, viewModel::loadTasks, viewModel::readCronDetail,
+                    showScheduled = false, canRefresh = state.configured, headerInToolbar = phone)
+            }
+            composable("about") {
+                WorkbenchContent(WorkbenchSection.About, state, viewModel, pendingKeys, fileActions, { fileBrowser(null) },
+                    onOpenPage, onLockApp, tablet = false, onReference = null, maintainerAvatar = appAbout.avatarBytes)
+            }
             composable("tasks") {
                 TasksScreen(
                     state.tasks, state.cron, pendingKeys, viewModel::loadTasks, viewModel::readCronDetail,
@@ -708,7 +745,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                 }
                 TasksScreen(
                     null, state.cron, pendingKeys, viewModel::loadCron, viewModel::readCronDetail,
-                    showPlans = false, canRefresh = state.configured, cronIssue = state.cronIssue,
+                    showPlans = false, canRefresh = state.configured, cronIssue = state.cronIssue, headerInToolbar = phone,
                 )
             }
             composable("status") { settingsPage("status", false, {}, {}) }
@@ -716,7 +753,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                 key(state.preferences.currentAccountId) {
                     ModulesScreen(
                         state.expands, state.senses, state.expandsIssue, state.sensesIssue,
-                        "refresh:modules" in pendingKeys, viewModel::loadModules, available = state.configured,
+                        "refresh:modules" in pendingKeys, viewModel::loadModules, available = state.configured, headerInToolbar = phone,
                     )
                 }
             }
@@ -727,13 +764,18 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                     issue = state.knowledgeIssue,
                     loading = "refresh:knowledge" in pendingKeys,
                     accountId = state.preferences.currentAccountId,
-                    onRefresh = viewModel::loadKnowledge,
+                    onRefresh = viewModel::loadKnowledge, headerInToolbar = phone,
                     actions = fileActions,
                     available = state.configured,
                 )
             }
             composable("workbench") {
-                PhoneWorkbench(
+                if (phone) {
+                    Column(Modifier.fillMaxSize()) {
+                    PhonePageHeader(stringResource(R.string.m_home), { navController.popBackStack() }, openDrawer)
+                    key(state.preferences.currentAccountId) { MobileHome(state, onOpenPage, onLockApp, navigateToChat) }
+                    }
+                } else PhoneWorkbench(
                     section = workbenchSection,
                     onSection = { workbenchSection = it },
                     onBack = { navController.popBackStack() },
@@ -768,42 +810,40 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
         }
     }
     }
+    val mobile = remember(viewModel, state.configured, state.preferences.currentAccountId) {
+        if (state.configured && state.preferences.currentAccountId.isNotBlank()) viewModel.mobile(state.preferences.currentAccountId) else null
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalMobile provides mobile) {
     if (phone) {
         HistoryDrawer(
             drawer = drawer,
             historyUi = historyUi,
             actions = historyActions,
-            gesturesEnabled = (route == "chat" || route == "workbench"),
+            gesturesEnabled = route in setOf("chat", "workbench", "cron", "plans", "knowledge", "modules"),
             phone = PhoneDrawerLinks(
                 accountName = currentAccount?.label.orEmpty(),
                 username = currentAccount?.boundUser.orEmpty(),
                 identity = currentAccount?.let { Uri.parse(it.baseUrl).host }.orEmpty()
                     .ifBlank { stringResource(R.string.phone_no_account) },
-                onNewChat = {
-                    viewModel.newConversation()
-                    if (route != "chat") navigateToChat()
-                },
-                onWorkbench = {
-                    workbenchSection = WorkbenchSection.Overview
-                    openFromDrawer("workbench")
-                },
-                shortcuts = listOf(
-                    PhoneDrawerShortcut(R.string.cron_title, KemoGlyph.Cron) { openFromDrawer("cron") },
-                    PhoneDrawerShortcut(R.string.status_title, KemoGlyph.RuntimeStatus) { openFromDrawer("status") },
-                    PhoneDrawerShortcut(R.string.modules_title, KemoGlyph.Modules) { openFromDrawer("modules") },
-                    PhoneDrawerShortcut(R.string.knowledge, KemoGlyph.Knowledge) { openFromDrawer("knowledge") },
-                ),
+                onWorkbench = { openFromDrawer("workbench") },
+                connectionLabel = if (drawer.isOpen) connectionLabel() else R.string.m_checking,
+                filter = viewModel::filterHistory,
                 onAccount = { openFromDrawer("profile") },
-                onTheme = viewModel::setTheme,
             ),
             content = scaffold,
         )
     } else {
         scaffold()
     }
+    }
 }
 
 private fun phonePageTitle(route: String): Int = when (route) {
+    "usage" -> R.string.m_usage
+    "memory" -> R.string.m_memory
+    "skills" -> R.string.tablet_skills
+    "plans" -> R.string.m_plans
+    "about" -> R.string.about
     "tasks" -> R.string.tasks_title
     "cron" -> R.string.cron_title
     "status" -> R.string.status_title

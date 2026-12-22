@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -128,13 +129,20 @@ internal fun PhonePageHeader(
     onBack: () -> Unit,
     onDrawer: (() -> Unit)? = null,
     @StringRes backLabel: Int = R.string.phone_back,
+    refresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
 ) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         Text(title, modifier = Modifier.padding(horizontal = 52.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
             KemoIcon(KemoGlyph.Back, stringResource(backLabel))
         }
-        if (onDrawer != null) {
+        if (refresh != null) {
+            IconButton(refresh, modifier = Modifier.align(Alignment.CenterEnd), enabled = !refreshing) {
+                if (refreshing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else KemoIcon(KemoGlyph.Refresh, stringResource(R.string.refresh))
+            }
+        } else if (onDrawer != null) {
             IconButton(onClick = onDrawer, modifier = Modifier.align(Alignment.CenterEnd)) {
                 KemoIcon(KemoGlyph.Sidebar, stringResource(R.string.phone_open_drawer))
             }

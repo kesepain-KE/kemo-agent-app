@@ -41,6 +41,7 @@ internal fun TasksScreen(
     onPausePlan: ((String) -> Unit)? = null,
     detail: TabletDetail? = null,
     onDetail: ((TabletDetail) -> Unit)? = null,
+    headerInToolbar: Boolean = false,
     sectionCard: (@Composable () -> Unit)? = null,
 ) {
     val plans = tasks.records("plans", "task_plans", "items").filter { it.text("plan_id", "id").isNotBlank() }
@@ -63,7 +64,7 @@ internal fun TasksScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (sectionCard != null) item { sectionCard() }
-        item {
+        if (!headerInToolbar) item {
             SectionHeader(
                 stringResource(if (showPlans) R.string.tasks_title else R.string.cron_title),
                 glyph = if (showPlans) KemoGlyph.TaskPlan else KemoGlyph.Cron,
