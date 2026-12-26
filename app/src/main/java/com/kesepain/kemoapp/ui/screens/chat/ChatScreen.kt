@@ -7,6 +7,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.kesepain.kemoapp.ui.theme.KemoMotion
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Animatable
@@ -198,7 +208,9 @@ internal fun ChatScreen(
     reasoningEffortAvailable: Boolean,
     reasoningEffortBusy: Boolean,
     onReasoningEffortChange: (String) -> Unit,
-    onSend: (String, String) -> Unit,
+    conversationReopening: Boolean,
+    sendAvailable: Boolean,
+    onSend: suspend (String, String) -> Boolean,
     onNewConversation: () -> Unit,
     onClearConversation: () -> Unit,
     onRetryLastResponse: (String) -> Unit,
@@ -228,6 +240,7 @@ internal fun ChatScreen(
     contextUpdate: ChatContextUpdate? = null,
 ) {
     var input by (tablet?.draft ?: rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) })
+    var submitting by remember(sessionId) { mutableStateOf(false) }
     var filePreview by remember(sessionId) { mutableStateOf<RemoteFile?>(null) }
     val onPreviewAttachment: (String, String, String) -> Unit = { area, path, name ->
         filePreview = RemoteFile(if (area == "upload") FileArea.Upload else FileArea.Generated, path, name)
@@ -315,7 +328,7 @@ internal fun ChatScreen(
             else -> current
         }
     }
-    val commandsAvailable = controls?.let { it.available && !it.busy } == true &&
+    val commandsAvailable = sendAvailable && !submitting &&
         !streaming && pendingAttachments.isEmpty() && !attachmentUploading
     val hasUserTurn = entries.any { it.role == ChatRole.USER }
     val canUndoConversation = retryDraft == null && tablet != null && sessionId.startsWith("app-") && commandsAvailable && !chatClosed &&
@@ -621,7 +634,8 @@ internal fun ChatScreen(
                         ChatCommand.Workbench -> tablet?.onToggleWorkbench?.invoke()
                     }
                 },
-                sendAvailable = controls?.let { it.available && !it.busy } ?: true,
+                sendAvailable = sendAvailable && !submitting,
+                reopening = conversationReopening,
                 attachments = pendingAttachments,
                 attachmentUploading = attachmentUploading,
                 guidanceSubmitting = guidanceSubmitting,
@@ -651,10 +665,18 @@ internal fun ChatScreen(
                     }
                 } else null,
             ) {
-                val value = input.text.trim()
-                if (value.isNotEmpty() || pendingAttachments.isNotEmpty()) {
-                    onSend(value, reasoningEffort)
-                    input = TextFieldValue()
+                val draft = input.text
+                if (!submitting && (draft.isNotBlank() || pendingAttachments.isNotEmpty())) {
+                    submitting = true
+                    scope.launch {
+                        try {
+                            if (onSend(draft.trim(), reasoningEffort) && input.text == draft) {
+                                input = TextFieldValue()
+                            }
+                        } finally {
+                            submitting = false
+                        }
+                    }
                 }
             }
         }
@@ -1418,7 +1440,7 @@ private fun AssistantMetaSegment(item: ChatRenderItem.AssistantMeta, streaming: 
         ) {
             if (item.reasoning.isNotBlank()) {
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Column(Modifier.fillMaxWidth().animateContentSize()) {
+                    Column(Modifier.fillMaxWidth().animateContentSize(KemoMotion.ease(KemoMotion.Card))) {
                         Row(
                             Modifier.fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
@@ -1682,7 +1704,7 @@ private fun ToolCallCard(tool: ToolCallUi) {
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Column(Modifier.fillMaxWidth().animateContentSize(KemoMotion.ease(KemoMotion.Card))) {
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
@@ -1814,6 +1836,7 @@ private fun ChatComposer(
     canCommand: (ChatCommand) -> Boolean,
     onCommand: (ChatCommand) -> Unit,
     sendAvailable: Boolean,
+    reopening: Boolean,
     attachments: List<ChatAttachmentUi>,
     attachmentUploading: Boolean,
     guidanceSubmitting: Boolean,
@@ -1863,7 +1886,7 @@ private fun ChatComposer(
         !sendAvailable || attachmentUploading || guidanceSubmitting || chatStopping -> false
         exact != null -> canCommand(exact)
         matches.isNotEmpty() -> false
-        else -> hasInput && !chatClosed
+        else -> hasInput
     }
     fun runCommand(command: ChatCommand) {
         if (!canCommand(command)) return
@@ -1881,29 +1904,29 @@ private fun ChatComposer(
         }
     }
     Column(modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (retryDraft != null && !streaming) {
+        ComposerPanel(retryDraft?.takeUnless { streaming }) { retryDraft, active ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(retryDraft.text.ifBlank { retryDraft.attachments.joinToString { it.name } },
                         Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(enabled = !chatClosed && text.isEmpty() && attachments.isEmpty() && !attachmentUploading,
+                    TextButton(enabled = active && !chatClosed && text.isEmpty() && attachments.isEmpty() && !attachmentUploading,
                         onClick = {
                             if (onTakeRetryDraft(retryDraft, true)) {
                                 onDraftChanged(TextFieldValue(retryDraft.text, androidx.compose.ui.text.TextRange(retryDraft.text.length)))
                             }
                         }) { Text(stringResource(R.string.m_restore_draft)) }
-                    IconButton(onClick = { onTakeRetryDraft(retryDraft, false) }, enabled = !attachmentUploading) {
+                    IconButton(onClick = { onTakeRetryDraft(retryDraft, false) }, enabled = active && !attachmentUploading && !reopening) {
                         KemoIcon(KemoGlyph.Close, stringResource(R.string.close))
                     }
                 }
             }
         }
-        if (attachments.isNotEmpty()) {
+        ComposerPanel(attachments.takeIf { it.isNotEmpty() }) { files, active ->
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 164.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                attachments.chunked(2).forEach { rowAttachments ->
+                files.chunked(2).forEach { rowAttachments ->
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1911,6 +1934,7 @@ private fun ChatComposer(
                         rowAttachments.forEach { attachment ->
                             InputChip(
                                 selected = false,
+                                enabled = active && !reopening,
                                 onClick = { onRemoveAttachment(attachment.path) },
                                 modifier = Modifier.weight(1f),
                                 label = {
@@ -1962,7 +1986,7 @@ private fun ChatComposer(
                 },
             )
         }
-        val canAttach = !attachmentUploading && (!phone || !chatClosed) && (!tablet || sendAvailable)
+        val canAttach = sendAvailable && !attachmentUploading && !guidanceSubmitting && !chatStopping
         val attachmentButton: @Composable () -> Unit = {
             Box {
                 IconButton(
@@ -1994,7 +2018,7 @@ private fun ChatComposer(
             BasicTextField(
                 value = draft,
                 onValueChange = onDraftChanged,
-                enabled = tablet || !phone || !chatClosed || sendAvailable,
+                readOnly = reopening,
                 modifier = fieldModifier
                     .heightIn(min = if (phone) 42.dp else 56.dp, max = if (phone) 144.dp else 280.dp)
                     .verticalScroll(inputScrollState)
@@ -2029,16 +2053,15 @@ private fun ChatComposer(
         if (phone) {
             val colors = MaterialTheme.colorScheme
             val shape = RoundedCornerShape(24.dp)
-            val showSend = !streaming || hasInput || guidanceSubmitting
-            if (focused && matches.isNotEmpty()) {
+            ComposerPanel(matches.takeIf { focused && it.isNotEmpty() }) { commands, active ->
                 val backslash = text.trimStart().startsWith('\\')
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     color = colors.surfaceContainerHigh, shape = MaterialTheme.shapes.large,
                 ) {
                     Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-                        matches.forEach { command ->
-                            val enabled = canCommand(command)
+                        commands.forEach { command ->
+                            val enabled = active && canCommand(command)
                             DropdownMenuItem(
                                 leadingIcon = {
                                     when (command) {
@@ -2065,15 +2088,16 @@ private fun ChatComposer(
                     }
                 }
             }
+            val focusFraction by animateFloatAsState(
+                if (focused) 1f else 0f, KemoMotion.ease(KemoMotion.Press), label = "composerFocus",
+            )
+            val outline = if (tablet) Color.Transparent else colors.outlineVariant
             Column(
                 Modifier.fillMaxWidth()
-                    .shadow(if (focused) 6.dp else 2.dp, shape)
-                    .background(if (focused && tablet) colors.surfaceContainerHigh else colors.surfaceContainer, shape)
-                    .then(when {
-                        focused -> Modifier.border(1.dp, colors.primary.copy(alpha = .40f), shape)
-                        !tablet -> Modifier.border(1.dp, colors.outlineVariant, shape)
-                        else -> Modifier
-                    })
+                    .shadow((2 + 4 * focusFraction).dp, shape)
+                    .background(if (tablet) lerp(colors.surfaceContainer, colors.surfaceContainerHigh, focusFraction)
+                        else colors.surfaceContainer, shape)
+                    .border(1.dp, lerp(outline, colors.primary.copy(alpha = .40f), focusFraction), shape)
                     .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             ) {
                 input(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
@@ -2109,29 +2133,21 @@ private fun ChatComposer(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         contextStatus(Modifier.weight(1f, fill = false).padding(end = 6.dp))
-                        if (streaming) {
-                            FilledIconButton(
-                                onClick = onStop,
-                                enabled = !chatStopping,
-                                modifier = Modifier.size(48.dp),
-                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
-                            ) {
-                                if (chatStopping) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onErrorContainer)
-                                else KemoIcon(
-                                    KemoGlyph.Stop, stringResource(R.string.stop_generation), Modifier.size(20.dp),
-                                    tint = LocalContentColor.current,
-                                )
-                            }
-                        }
-                        if (streaming && showSend) Spacer(Modifier.width(4.dp))
-                        if (showSend) {
-                            FilledIconButton(onClick = ::submit, enabled = canSend, modifier = Modifier.size(48.dp)) {
-                                if (guidanceSubmitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                else KemoIcon(
-                                    if (streaming) KemoGlyph.Guidance else KemoGlyph.Send,
-                                    stringResource(if (streaming) R.string.send_guidance else R.string.send),
-                                    tint = LocalContentColor.current,
-                                )
+                        ComposerAction(
+                            glyph = if (streaming) KemoGlyph.Stop else KemoGlyph.Send,
+                            pending = if (streaming) chatStopping else reopening,
+                            enabled = if (streaming) !chatStopping else canSend,
+                            onClick = if (streaming) onStop else ::submit,
+                        )
+                        val showGuidance = streaming && (hasInput || guidanceSubmitting)
+                        AnimatedVisibility(
+                            visible = showGuidance,
+                            enter = fadeIn(KemoMotion.ease()) + scaleIn(KemoMotion.ease(), initialScale = .94f),
+                            exit = fadeOut(KemoMotion.ease()),
+                        ) {
+                            Row {
+                                Spacer(Modifier.width(4.dp))
+                                ComposerAction(KemoGlyph.Guidance, guidanceSubmitting, showGuidance && canSend, ::submit)
                             }
                         }
                     }
@@ -2174,6 +2190,7 @@ private fun ChatComposer(
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.compress_context)) },
                                     leadingIcon = { KemoIcon(KemoGlyph.Compress, null) },
+                                    enabled = !chatClosed && sendAvailable,
                                     onClick = { menuExpanded = false; onCompressConversation() },
                                 )
                                 DropdownMenuItem(
@@ -2186,27 +2203,80 @@ private fun ChatComposer(
                     }
                     contextStatus(Modifier)
                 }
-                IconButton(
-                    onClick = if (streaming) onStop else ::submit,
+                ComposerAction(
+                    glyph = if (streaming) KemoGlyph.Stop else KemoGlyph.Send,
+                    pending = if (streaming) chatStopping else reopening,
                     enabled = if (streaming) !chatStopping else canSend,
-                    modifier = Modifier.padding(start = 8.dp).background(
-                        if (streaming) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
-                        MaterialTheme.shapes.medium,
-                    ),
-                ) {
-                    if (streaming && chatStopping) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onErrorContainer)
-                    } else {
-                        KemoIcon(
-                            if (streaming) KemoGlyph.Stop else KemoGlyph.Send,
-                            stringResource(if (streaming) R.string.stop_generation else R.string.send),
-                            tint = if (streaming) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
-                            enabled = streaming || canSend,
-                        )
-                    }
-                }
+                    onClick = if (streaming) onStop else ::submit,
+                    filled = false,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun <T : Any> ComposerPanel(value: T?, content: @Composable (T, Boolean) -> Unit) {
+    // Keep only the outgoing content during exit, never its actions.
+    AnimatedVisibility(
+        visible = value != null,
+        enter = fadeIn(KemoMotion.ease()) + scaleIn(KemoMotion.ease(KemoMotion.Card), initialScale = .97f),
+        exit = fadeOut(KemoMotion.ease()) + scaleOut(KemoMotion.ease(), targetScale = .97f),
+    ) {
+        var previous by remember { mutableStateOf(value) }
+        if (value != null) SideEffect { previous = value }
+        val displayed = value ?: previous
+        if (displayed != null) content(displayed, value != null)
+    }
+}
+
+@Composable
+private fun ComposerAction(
+    glyph: KemoGlyph,
+    pending: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    filled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) .94f else 1f, KemoMotion.press(pressed), label = "actionPress",
+    )
+    val stop = glyph == KemoGlyph.Stop
+    val background by animateColorAsState(
+        if (stop) colors.errorContainer else colors.primary, KemoMotion.ease(KemoMotion.Press), label = "actionColor",
+    )
+    val foreground by animateColorAsState(
+        if (stop) colors.onErrorContainer else colors.onPrimary, KemoMotion.ease(KemoMotion.Press), label = "actionTint",
+    )
+    val motion = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+    val icon: @Composable () -> Unit = {
+        if (pending) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,
+                color = foreground)
+        } else Crossfade(glyph, animationSpec = KemoMotion.ease(), label = "actionIcon") { item ->
+            val label = when (item) {
+                KemoGlyph.Stop -> R.string.stop_generation
+                KemoGlyph.Guidance -> R.string.send_guidance
+                else -> R.string.send
+            }
+            KemoIcon(item, stringResource(label), if (item == KemoGlyph.Stop) Modifier.size(20.dp) else Modifier,
+                tint = if (filled) LocalContentColor.current else foreground, enabled = enabled)
+        }
+    }
+    if (filled) {
+        FilledIconButton(
+            onClick = onClick, enabled = enabled, interactionSource = interaction,
+            modifier = motion.size(48.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = foreground),
+        ) { icon() }
+    } else {
+        IconButton(
+            onClick = onClick, enabled = enabled, interactionSource = interaction,
+            modifier = Modifier.padding(start = 8.dp).then(motion).background(background, MaterialTheme.shapes.medium),
+        ) { icon() }
     }
 }
 

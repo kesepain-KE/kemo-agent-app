@@ -201,7 +201,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
             activeRunId = state.activeRunId,
             modelsLoading = "refresh:models" in pendingKeys,
             available = state.configured,
-            busy = if (tablet) "model" in pendingKeys || "conversation:mutation" in pendingKeys else state.busy || "model" in pendingKeys,
+            busy = state.chatBusy(pendingKeys),
             onOpenDrawer = openDrawer,
             onOpenReference = { openWorkbench(WorkbenchSection.Reference) },
             onLoadModels = { viewModel.loadModels() },
@@ -298,7 +298,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
         state.conversations, state.historyQuery, state.historyIssue, "refresh:history" in pendingKeys,
         state.preferences.historyMarks, state.preferences.currentAccountId,
         date = state.historyDate, tag = state.historyTag,
-        available = state.configured, allowChanges = state.configured && !state.streaming && !state.busy,
+        available = state.configured, allowChanges = state.configured && !state.streaming && !state.chatAttachmentUploading && !state.chatBusy(pendingKeys),
     )
     val historyActions = HistoryActions(
         load = viewModel::loadConversations,
@@ -569,7 +569,9 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                             reasoningEffortAvailable = reasoning.available,
                             reasoningEffortBusy = "reasoning-effort" in pendingKeys || "refresh:model-capabilities" in pendingKeys,
                             onReasoningEffortChange = viewModel::setReasoningEffort,
-                            onSend = viewModel::sendChat,
+                            conversationReopening = state.conversationReopening,
+                            sendAvailable = state.configured && !state.conversationRestoring && !state.chatBusy(pendingKeys),
+                            onSend = { prompt, effort -> viewModel.sendChat(prompt, effort, state) },
                             onNewConversation = viewModel::newConversation,
                             onClearConversation = viewModel::clearConversation,
                             onRetryLastResponse = viewModel::retryLastResponse,
@@ -647,15 +649,11 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                                 draft.value = TextFieldValue(updated, TextRange(updated.length))
                             }
                         }
-                        val tabletHistory = historyUi.copy(
-                            allowChanges = historyUi.available && !state.streaming && !state.chatAttachmentUploading &&
-                                "conversation:mutation" !in pendingKeys,
-                        )
                         LaunchedEffect(state.configured, state.preferences.currentAccountId) {
                             if (state.configured) viewModel.loadProfileAvatar()
                         }
                         TabletWorkspace(
-                            tabletSection, { closePage(); tabletSection = it }, drawer, tabletHistory, historyActions,
+                            tabletSection, { closePage(); tabletSection = it }, drawer, historyUi, historyActions,
                             onOpenHistory = {
                                 focus.clearFocus(force = true)
                                 scope.launch { if (drawer.isOpen) drawer.close() else drawer.open() }
@@ -710,7 +708,7 @@ fun KemoNav(state: AppUiState, viewModel: MainViewModel, initialTask: Boolean = 
                         if (search) {
                             val index = remember(state.knowledge) { KnowledgeIndex.parse(state.knowledge) }
                             TabletSearch(
-                                tabletHistory, historyActions, index,
+                                historyUi, historyActions, index,
                                 state.knowledgeIssue, "refresh:knowledge" in pendingKeys,
                                 onSearchKnowledge = viewModel::loadKnowledge,
                                 canReference = state.configured && !state.chatClosed,

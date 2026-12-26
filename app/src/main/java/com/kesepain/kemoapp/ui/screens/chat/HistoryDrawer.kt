@@ -1,5 +1,10 @@
 package com.kesepain.kemoapp.ui.screens.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material3.CircularProgressIndicator
+import com.kesepain.kemoapp.ui.theme.KemoMotion
 import androidx.activity.compose.BackHandler
 import com.kesepain.kemoapp.ui.navigation.*
 import androidx.compose.foundation.border
@@ -265,12 +270,19 @@ internal fun HistoryDrawer(
                                     else -> R.string.phone_no_matching_history
                                 })
                                 if (phone == null && tabletWidth == null) IllustratedEmptyState(message)
-                                else Text(
-                                    message,
+                                else Row(
                                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    AnimatedVisibility(
+                                        visible = historyUi.loading,
+                                        enter = fadeIn(KemoMotion.ease()), exit = fadeOut(KemoMotion.ease()),
+                                    ) {
+                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    }
+                                    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             items(visible, key = { "history:${it.text("session_id")}" }) { item ->
                                 val id = item.text("session_id")
@@ -287,7 +299,9 @@ internal fun HistoryDrawer(
                                     onRename = { showRename(item) },
                                     onDelete = { deleted = item },
                                     onClick = { selected = item },
-                                    modifier = if (phone != null) Modifier.padding(horizontal = 12.dp) else Modifier,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = KemoMotion.ease(KemoMotion.Card), placementSpec = null, fadeOutSpec = null,
+                                    ).then(if (phone != null) Modifier.padding(horizontal = 12.dp) else Modifier),
                                 )
                             }
                             if (more) item {

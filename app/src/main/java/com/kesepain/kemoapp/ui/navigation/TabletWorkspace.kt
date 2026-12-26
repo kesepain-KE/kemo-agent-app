@@ -2,6 +2,7 @@ package com.kesepain.kemoapp.ui.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import com.kesepain.kemoapp.ui.theme.KemoMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -201,8 +202,8 @@ private fun TabletWorkPane(
     AnimatedVisibility(
         visible = open,
         modifier = modifier,
-        enter = slideInHorizontally { it } + fadeIn(),
-        exit = slideOutHorizontally { it } + fadeOut(),
+        enter = slideInHorizontally(KemoMotion.ease(KemoMotion.Panel)) { it } + fadeIn(KemoMotion.ease()),
+        exit = slideOutHorizontally(KemoMotion.ease(KemoMotion.Panel)) { it } + fadeOut(KemoMotion.ease()),
     ) {
         Surface(
             modifier = Modifier.width(width).fillMaxHeight(),
