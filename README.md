@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.2.0-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.2.1-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -212,7 +212,9 @@ kemo-agent-app 并不试图替代网页端或命令行。
 
 ## 当前状态
 
-当前版本：`2.2.0`（versionCode 13）
+当前版本：`2.2.1`（versionCode 14）
+
+`2.2.1` 修复了旧对话中发送按钮一直置灰的问题。在已归档的对话中点击「发送」时，App 会先请求重开原会话，确认成功后再发送消息。重开归档会话需要配套的 Bridge 提供 `reopen` 路由；如果旧版 Bridge 不支持该路由，App 会明确提示重开失败并保留草稿。本次更新还优化了 App 启动和新会话加载流程，完善了聊天交互动效。
 
 `2.2.0` 将手机端整理为「个人工作台」，把运行与任务、资料与能力、偏好设置分组呈现，并新增账号用量、只读记忆及来源回溯、待确认决策卡片和本轮清单入口。聊天历史支持按日期与标签筛选、向前加载更早轮次，按完整轮次恢复过程；定时任务可查看最近执行尝试，重新回复时会在撤回失败后保留原稿与附件，避免误覆盖。界面同步更新为主题化的中性色卡片体系，并完善上下文快照与历史卡片统计。
 

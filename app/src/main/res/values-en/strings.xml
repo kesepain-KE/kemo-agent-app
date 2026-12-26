@@ -116,7 +116,7 @@
     <string name="security">Security</string>
     <string name="auto_lock">Lock after 5 minutes in background</string>
     <string name="about">About</string>
-    <string name="version">Version 2.2.0</string>
+    <string name="version">Version 2.2.1</string>
     <string name="version_details">Version details</string>
     <string name="main_version">Main version</string>
     <string name="core_version">Core version</string>
@@ -711,6 +711,7 @@
     <string name="cron_active_dates">Active dates</string>
     <string name="cron_execution_progress">Successful runs</string>
     <string name="cron_task_missing">This scheduled task no longer exists.</string>
+    <string name="history_reopen_invalid">Could not reopen: the server did not confirm the original conversation is open.</string>
     <string name="history_missing">This conversation no longer exists.</string>
     <string name="tablet_workbench">Dual-pane workbench</string>
     <string name="tablet_close_workbench">Hide workbench</string>

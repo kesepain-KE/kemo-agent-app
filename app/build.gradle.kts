@@ -21,8 +21,8 @@ android {
         applicationId = "com.kesepain.kemoapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "2.2.0"
+        versionCode = 14
+        versionName = "2.2.1"
     }
 
     buildTypes {

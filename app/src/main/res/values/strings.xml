@@ -116,7 +116,7 @@
     <string name="security">安全</string>
     <string name="auto_lock">后台 5 分钟自动锁定</string>
     <string name="about">关于</string>
-    <string name="version">版本 2.2.0</string>
+    <string name="version">版本 2.2.1</string>
     <string name="version_details">版本详情</string>
     <string name="main_version">主版本</string>
     <string name="core_version">核心版本</string>
@@ -711,6 +711,7 @@
     <string name="cron_active_dates">生效日期</string>
     <string name="cron_execution_progress">成功执行</string>
     <string name="cron_task_missing">定时任务已不存在。</string>
+    <string name="history_reopen_invalid">无法重开对话：服务端未确认原会话已打开。</string>
     <string name="history_missing">这条对话已不存在。</string>
     <string name="tablet_workbench">双核工作台</string>
     <string name="tablet_close_workbench">收起工作台</string>

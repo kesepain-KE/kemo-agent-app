@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.2.0-blue" alt="version"></a>
+<a href="https://github.com/kesepain-KE/kemo-agent-app"><img src="https://img.shields.io/badge/version-2.2.1-blue" alt="version"></a>
   <a href="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml"><img src="https://github.com/kesepain-KE/kemo-agent-app/actions/workflows/android-ci.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
 </p>
@@ -212,7 +212,9 @@ No matter which entry point you use, it connects to the same agent, the same his
 
 ## Current status
 
-Current version: `2.2.0` (versionCode 13)
+Current version: `2.2.1` (versionCode 14)
+
+`2.2.1` fixes an issue that left the Send button disabled in older conversations. When you tap Send in an archived conversation, the app asks the Bridge to reopen the original conversation and waits for confirmation before sending your message. This requires the Bridge to support the `reopen` route. If an older Bridge lacks this route, the app tells you it could not reopen the conversation and keeps your draft. This update also improves app startup and loading for new conversations, and refines chat animations.
 
 `2.2.0` reorganizes the phone interface into My workspace, with grouped activity, resources, capabilities, and preferences. It adds account usage, read-only memory with source lookup, pending decision cards, and turn checklists. Chat history can be filtered by date and tag, loaded by earlier turn, and restored with the full process. Scheduled tasks show recent attempts, and a failed withdrawal keeps the original draft and attachments for review instead of overwriting them. The interface also adopts themed neutral cards and refines context snapshots and history-card statistics.
 
