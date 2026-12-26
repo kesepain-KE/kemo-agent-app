@@ -11,6 +11,9 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,10 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,17 +40,16 @@ import androidx.fragment.app.FragmentActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.kesepain.kemoapp.data.local.Prefs
 import com.kesepain.kemoapp.security.BiometricHelper
 import com.kesepain.kemoapp.ui.components.AppBackground
 import com.kesepain.kemoapp.ui.navigation.KemoNav
 import com.kesepain.kemoapp.ui.screens.connect.ConnectScreen
 import com.kesepain.kemoapp.ui.screens.unlock.UnlockScreen
 import com.kesepain.kemoapp.ui.theme.KemoTheme
+import com.kesepain.kemoapp.ui.theme.KemoMotion
 import com.kesepain.kemoapp.ui.theme.KemoTone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
 class MainActivity : FragmentActivity() {
@@ -65,7 +67,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyLocale(runBlocking { Prefs(this@MainActivity).snapshot().language })
         enableEdgeToEdge()
         setContent {
             val viewModel: MainViewModel = viewModel()
@@ -77,14 +78,20 @@ class MainActivity : FragmentActivity() {
             val config = LocalConfiguration.current
             val phoneDesign = config.smallestScreenWidthDp < 600 && config.screenWidthDp < 840
             val tabletDesign = config.smallestScreenWidthDp >= 600
-            var showSplash by rememberSaveable { mutableStateOf(true) }
+            var localeApplied by remember { mutableStateOf(false) }
+            LaunchedEffect(state.preferencesLoaded) {
+                if (state.preferencesLoaded) {
+                    applyLocale(state.preferences.language)
+                    localeApplied = true
+                }
+            }
+            val ready = state.preferencesLoaded && localeApplied
             DisposableEffect(state.configured, state.unlocked) {
                 if (!state.configured || !state.unlocked) {
                     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 }
                 onDispose { }
             }
-            LaunchedEffect(Unit) { delay(650); showSplash = false }
             KemoTheme(tone, dark, state.preferences.dynamicColor, backgroundActive, phoneDesign, tabletDesign) {
                 Box(Modifier.fillMaxSize()) {
                     AppBackground(
@@ -93,18 +100,7 @@ class MainActivity : FragmentActivity() {
                         darkTheme = dark,
                         reloadKey = state.themeBackgroundRevision,
                     )
-                    when {
-                        showSplash -> Box(
-                            modifier = Modifier.fillMaxSize().background(if (backgroundActive) Color.Transparent else MaterialTheme.colorScheme.surface),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.kemo_brand_internal),
-                                contentDescription = stringResource(R.string.app_name),
-                                modifier = Modifier.size(240.dp),
-                                contentScale = ContentScale.Fit,
-                            )
-                        }
+                    if (ready) when {
                         !state.hasSavedAccounts && !state.directEntry -> {
                             val current = state.preferences.accounts.firstOrNull { it.id == state.preferences.currentAccountId }
                             ConnectScreen(
@@ -135,6 +131,22 @@ class MainActivity : FragmentActivity() {
                                 lifecycleScope.launch { delay(150); applyLocale(language); recreate() }
                             },
                         )
+                    }
+                    AnimatedVisibility(
+                        visible = !ready,
+                        exit = fadeOut(KemoMotion.ease()) + scaleOut(KemoMotion.ease(), targetScale = .96f),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(if (backgroundActive) Color.Transparent else MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.kemo_brand_internal),
+                                contentDescription = stringResource(R.string.app_name),
+                                modifier = Modifier.size(240.dp),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
                     }
                 }
             }

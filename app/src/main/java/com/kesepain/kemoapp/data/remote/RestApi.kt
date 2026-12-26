@@ -53,6 +53,10 @@ interface RestApi {
         @Path("id") id: String,
         @Query("client_id") clientId: String = "",
     ): Response<ResponseBody>
+    @POST("v1/conversations/{id}/reopen") suspend fun reopenConversation(
+        @Path("id") id: String,
+        @Query("client_id") clientId: String,
+    ): Response<ResponseBody>
     @POST("v1/conversations/{id}/compress") suspend fun compressConversation(@Path("id") id: String): Response<ResponseBody>
     @POST("v1/conversations/{id}/withdraw-integration") suspend fun withdrawIntegration(@Path("id") id: String, @Body body: RequestBody): Response<ResponseBody>
     @POST("v1/guidance") suspend fun submitGuidance(@Body body: RequestBody): Response<ResponseBody>

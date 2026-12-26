@@ -305,6 +305,8 @@ class KemoRepository(private val context: Context) {
         call(accountId) { it.deleteConversation(id, clientId) }
     suspend fun closeConversation(id: String, clientId: String = ""): JsonElement =
         call { it.closeConversation(id, clientId) }
+    suspend fun reopenConversation(id: String, clientId: String, accountId: String): JsonElement =
+        call(accountId) { it.reopenConversation(id, clientId) }
     suspend fun compressConversation(id: String): JsonElement = call { it.compressConversation(id) }
     suspend fun withdrawIntegration(id: String, turn: String, expectedCount: Int, prompt: String, accountId: String, files: Map<String, String>): JsonElement {
         val body = ApiClient.json.encodeToString(
